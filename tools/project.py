@@ -17,18 +17,12 @@ from pathlib import Path
 
 from disk import check_boot
 from disk import pack as pack_disk
-from screen import write_png
+from paths import BUILD, DEMO, ROOT
+from screen import FRAME_HASHES, check_frames, write_png
 
-ROOT = Path(__file__).resolve().parents[1]
-BUILD = ROOT / "build"
-DEMO = ROOT / "tests/fixtures/boot.d2"
 MOD = BUILD / "content" / "peka"
 SUITES = "test,isa,float,devices,hardware,drives,peripherals,processes,graphics,raster,panels,lan,hibernate,limits,fuzz,boot"
 
-FRAME_HASHES = {
-    "boot": "d3c44f5afc3971130235f9c02d88100699192c42a0144b36c9c3e6686afcd566",
-    "island": "d87489b666b3f422ec3981aef939a84e623e2132849efe6f715127533a90eca4",
-}
 
 def build(boot=None, label=None):
     import firmware
@@ -305,17 +299,6 @@ def fixtures(path, suites):
                 a % b,
             ]
             print(*(signed(n) for n in values), file=output)
-
-
-def check_frames(name, scene="boot"):
-    stream = (BUILD / f"{name}.bin").read_bytes()
-    digest = hashlib.sha256(stream).hexdigest()
-    if digest != FRAME_HASHES[scene]:
-        raise SystemExit(
-            f"Контрольная сумма кадров расходится с эталоном C, получено {digest}"
-        )
-    write_png(BUILD / f"{name}.png", stream[:256000])
-    print(f"Три кадра совпали с нативной сборкой C, SHA-256 {digest}")
 
 
 def tests(args):

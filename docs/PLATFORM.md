@@ -65,8 +65,11 @@ luajit examples/d2/host.lua build/script.d2
 
 ## Сборка и проверка
 
+Из корня проекта вызовите `task` для быстрого старта или `task --list` для полного списка. Команда `task help:d2` покажет только инструменты D2. Остальные разделы доступны так же по именам `computer`, `pekos`, `voxelcore`, `ports` и `release`. Имя раздела нужно только для справки. Например, для запуска консоли достаточно `task standalone`.
+
 | Команда | Результат |
 | --- | --- |
+| `task test:deps` | Проверка импортов Python и Lua без сборки |
 | `task d2:package` | Два ZIP с Runtime и исходниками SDK. LLVM не требуется |
 | `task d2:sdk` | Локальная установка d2cc и базового SDK в `build/d2-sdk/` |
 | `task computer:package` | Компьютер, BIOS, пример ядра и консольный хост |

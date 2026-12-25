@@ -5,7 +5,7 @@ from pathlib import Path
 import subprocess
 
 from disk import pack
-from project import ROOT, BUILD
+from paths import ROOT, BUILD
 from toolchain import BARE_SDK, build_compiler
 
 PROGRAMS = BUILD / "programs"

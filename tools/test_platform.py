@@ -11,7 +11,7 @@ import zipfile
 
 from disk import pack
 import platform_pack
-from project import BUILD, ROOT
+from paths import BUILD, ROOT
 from toolchain import NATIVE_BUILD, build_native, configure, install_sdk
 
 
@@ -30,7 +30,7 @@ def custom_pack(src, pc, kernel):
     game = Path("platforms/voxelcore/peka")
     shutil.copytree(ROOT / game, src / game)
     for name in ("ASSETS.md", "examples/diagnostics.c", "examples/panel.h", "examples/boot.h", "tools/disk.py",
-                 "tools/project.py", "tools/screen.py", "tools/toolchain.py", "tools/firmware.py"):
+                 "tools/project.py", "tools/paths.py", "tools/screen.py", "tools/toolchain.py", "tools/firmware.py"):
         (src / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / name, src / name)
     subprocess.run([sys.executable, "-EsB", "tools/project.py", "package", "--boot", kernel, "--boot-label", "Kernel SDK"],
