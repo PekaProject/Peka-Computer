@@ -1,9 +1,11 @@
-"""Команды разработки Peka"""
+"""Команды разработки Peka. Внешние процессы работают с отдельным профилем."""
 
 import argparse
+from contextlib import nullcontext
 import hashlib
 import json
 import os
+from pathlib import Path
 import random
 import re
 import shutil
@@ -12,11 +14,8 @@ import subprocess
 import sys
 import tempfile
 import zipfile
-from contextlib import nullcontext
-from pathlib import Path
 
-from disk import check_boot
-from disk import pack as pack_disk
+from disk import pack as pack_disk, check_boot
 from paths import BUILD, DEMO, ROOT
 from screen import FRAME_HASHES, check_frames, write_png
 
@@ -58,7 +57,6 @@ def build(boot=None, label=None):
     firmware.build()
     if target.exists():
         shutil.rmtree(target)
-
     # Личные диски не входят в поставку
     shutil.copytree(
         ROOT / "platforms/voxelcore/peka",
@@ -425,15 +423,31 @@ def tests(args):
     pack = getattr(args, "pack", None)
     if not pack:
         mod = build(boot, getattr(args, "boot_label", None))
-    if getattr(args, "keep_profile", False):
+    persistent = getattr(args, "persistent_profile", False)
+
+    if persistent:
+        from profiles import PLAY_PROFILE, prepare_world
+
+        folder = PLAY_PROFILE
+        folder.mkdir(parents=True, exist_ok=True)
+        profile = nullcontext(str(folder))
+
+    elif getattr(args, "keep_profile", False):
         profiles = ROOT / ".local/profiles"
         profiles.mkdir(parents=True, exist_ok=True)
         profile = nullcontext(tempfile.mkdtemp(dir=profiles, prefix="play-"))
+
     else:
         profile = tempfile.TemporaryDirectory(dir=BUILD)
+
     with profile as tmp:
         base = Path(tmp)
         local = base / "user"
+
+        env.pop("D2_WORLD_NAME", None)
+        if persistent:
+            env["D2_WORLD_NAME"] = prepare_world(base, "dev")
+
         if pack:
             import release
 
@@ -441,13 +455,23 @@ def tests(args):
             with zipfile.ZipFile(pack) as archive:
                 archive.extractall(local / "content")
         else:
-            shutil.copytree(mod, local / "content" / mod.name)
+            target = local / "content" / mod.name
+            if target.exists():
+                shutil.rmtree(target)
+            shutil.copytree(mod, target)
+
         example = getattr(args, "usb_example", False)
         env["D2_USB_EXAMPLE"] = "yes" if example else "no"
         if example:
-            shutil.copytree(ROOT / "examples/usb_clock", local / "content/usb_clock")
+            target = local / "content/usb_clock"
+            if target.exists():
+                shutil.rmtree(target)
+            shutil.copytree(ROOT / "examples/usb_clock", target)
         if media_pack:
-            shutil.copytree(media_pack, local / "content" / media_pack.name)
+            target = local / "content" / media_pack.name
+            if target.exists():
+                shutil.rmtree(target)
+            shutil.copytree(media_pack, target)
         for i, image in enumerate(media, 1):
             shutil.copyfile(
                 image, local / "content" / MOD.name / f"programs/data{i}.img"
@@ -535,7 +559,7 @@ def tests(args):
             cmd = ["sandbox-exec", "-p", policy, *cmd]
         env.update(HOME=tmp, TMPDIR=tmp, TMP=tmp, TEMP=tmp)
         if args.action == "play" and getattr(args, "pc", False):
-            if args.keep_profile:
+            if persistent or getattr(args, "keep_profile", False):
                 print(f"Профиль VoxelCore сохранится в {local}", flush=True)
             print(
                 "ПКМ по корпусу открывает инвентарь. Откройте монитор или возьмите PT 80 из слота 7 и нажмите ПКМ по корпусу. Shift + Esc возвращает в мир. F8 завершает сеанс.",

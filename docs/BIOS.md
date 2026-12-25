@@ -31,20 +31,20 @@ Y подтверждает запись, N отменяет. Сначала пи
 
 ## Собрать свой диск
 
-Соберите [пример на C](../examples/island/) и запишите его в образ дискеты. Команда `task bios` откроет временный мир VoxelCore.
+Соберите [пример на C](../examples/island/) и запишите его в образ дискеты. Команда `task voxelcore:bios` откроет временный мир VoxelCore.
 
 ```sh
-task cc -- examples/island/main.c examples/island/draw.c examples/island/sky.c -o build/island.d2
-task disk -- build/island.d2 -o dist/island.img
-task bios -- --floppy dist/island.img
+task d2:compile -- examples/island/main.c examples/island/draw.c examples/island/sky.c -o build/island.d2
+task computer:disk -- build/island.d2 -o dist/island.img
+task voxelcore:bios -- --floppy dist/island.img
 ```
 
 Для HDD укажите `--medium hdd` при создании образа и `--hdd` при запуске. Например, эта программа выводит `Hello from D2IR!` через последовательный порт и завершается.
 
 ```sh
-task cc -- examples/hello.c -o build/hello.d2
-task disk -- build/hello.d2 --medium hdd -o dist/hello.img
-task bios -- --hdd dist/hello.img
+task d2:compile -- examples/hello.c -o build/hello.d2
+task computer:disk -- build/hello.d2 --medium hdd -o dist/hello.img
+task voxelcore:bios -- --hdd dist/hello.img
 ```
 
 В тестовом мире дискета доступна только для чтения. HDD получает копию образа. Можно указать сразу оба диска. Исходные файлы после выхода останутся без изменений.

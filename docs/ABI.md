@@ -215,12 +215,12 @@
 ## Примеры
 
 ```sh
-task setup
-task cc -- examples/hello.c -o build/hello.d2 --listing build/hello.txt --ir build/hello.ll
-task run -- build/hello.d2
-task cc -- -c examples/title.c -o build/title.bc
-task cc -- examples/boot.c build/title.bc -o build/custom.d2
-task play -- --firmware build/custom.d2
+task d2:build
+task d2:compile -- examples/hello.c -o build/hello.d2 --listing build/hello.txt --ir build/hello.ll
+task d2:run -- build/hello.d2
+task d2:compile -- -c examples/title.c -o build/title.bc
+task d2:compile -- examples/boot.c build/title.bc -o build/custom.d2
+task voxelcore:demo -- --firmware build/custom.d2
 ```
 
-Команда `task demo` сверяет три кадра тестовой программы с нативной сборкой C. Команда `task island` собирает [трёхмерную сцену](../examples/island/). Обе программы запускаются отдельно от BIOS.
+Команда `task voxelcore:compare` сверяет три кадра тестовой программы с нативной сборкой C. Команда `task voxelcore:island` собирает [трёхмерную сцену](../examples/island/). Обе программы запускаются отдельно от BIOS.

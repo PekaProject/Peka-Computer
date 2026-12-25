@@ -1,0 +1,25 @@
+version: '3'
+tasks:
+  package:
+    desc: Подготовить все независимые комплекты Peka Platform
+    cmds: ['{{.PYTHON}} -B tools/platform_pack.py all']
+  test:
+    desc: Проверить распакованные комплекты вне дерева проекта
+    cmds: ['{{.PYTHON}} -B tools/test_platform.py {{.CLI_ARGS}}']
+  test:deps:
+    desc: Проверить циклы импортов Python и зависимости VM и компьютера
+    cmds: ['{{.PYTHON}} -B tools/test_dependencies.py']
+  check:
+    desc: Проверить VM, встроенную программу и сборку C в обоих окружениях
+    cmds:
+      - task: :platform:test:deps
+      - task: :d2:test
+      - task: :voxelcore:test
+      - task: :voxelcore:test:hardware
+      - task: :d2:test:cc
+      - task: :pekos:test:fs
+      - task: :pekos:test
+      - task: :computer:test:audio
+      - task: :voxelcore:compare
+      - task: :voxelcore:island
+      - task: :voxelcore:package
