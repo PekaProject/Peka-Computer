@@ -17,23 +17,52 @@ FIRMWARE = ROOT / "computer/firmware"
 
 
 def changed(target, inputs):
-    return not target.is_file() or any(p.stat().st_mtime_ns > target.stat().st_mtime_ns for p in inputs)
+    return not target.is_file() or any(
+        p.stat().st_mtime_ns > target.stat().st_mtime_ns for p in inputs
+    )
 
 
 def compile_guest(source, target, headers=(), *, ram=None):
     cc = build_compiler()
-    inputs = [cc, ROOT / "core/sdk/d2_vm.h", Path(__file__), source, *headers, *SDK.rglob("*.h")]
+    inputs = [
+        cc,
+        ROOT / "core/sdk/d2_vm.h",
+        Path(__file__),
+        source,
+        *headers,
+        *SDK.rglob("*.h"),
+    ]
     if changed(target, inputs):
         args = ["--ram", str(ram)] if ram else []
         target.parent.mkdir(exist_ok=True, parents=True)
-        subprocess.run([cc, source, "--sdk", BARE_SDK, "-nostdlib", "-I", SDK, "-I", SDK / "include",
-                        *args, "-o", target], cwd=ROOT, check=True)
+        subprocess.run(
+            [
+                cc,
+                source,
+                "--sdk",
+                BARE_SDK,
+                "-nostdlib",
+                "-I",
+                SDK,
+                "-I",
+                SDK / "include",
+                *args,
+                "-o",
+                target,
+            ],
+            cwd=ROOT,
+            check=True,
+        )
 
 
 def build():
     compile_guest(FIRMWARE / "bios.c", BIOS, FIRMWARE.glob("*.h"))
     diagnostics = BUILD / "diagnostics.d2"
-    compile_guest(ROOT / "examples/diagnostics.c", diagnostics, [ROOT / "examples/panel.h", ROOT / "examples/boot.h"])
+    compile_guest(
+        ROOT / "examples/diagnostics.c",
+        diagnostics,
+        [ROOT / "examples/panel.h", ROOT / "examples/boot.h"],
+    )
     if changed(SERVICE, [diagnostics, ROOT / "tools/disk.py"]):
         SERVICE.write_bytes(pack(diagnostics, "floppy"))
 
@@ -49,7 +78,11 @@ def kernel():
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--kernel", action="store_true", help="Собрать независимое ядро и его приложение")
+    parser.add_argument(
+        "--kernel",
+        action="store_true",
+        help="Собрать независимое ядро и его приложение",
+    )
     if parser.parse_args().kernel:
         kernel()
     else:
