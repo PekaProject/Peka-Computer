@@ -1,20 +1,25 @@
--- Два небольших образа из tools/media.py. Игровые ресурсы для этой проверки не нужны
+-- Два небольших образа из tools/media.py. Настоящие диски для этой проверки не нужны
 return function(box,pid,case,choose)
     local api=require("peka:media_api")
     local storage=require("peka:storage")
     local archive=require("peka:machine/archive")
     local bus=require("peka:machine/bus")
     local hardware=case.hardware
-    local doom,quake="peka_media:disk_doom","peka_media:disk_quake"
-    assert(api.VERSION==1 and api.image(doom)=="peka_media:disks/doom.img")
-    assert(hardware.fits(9,doom) and hardware.fits(9,quake) and not hardware.fits(7,quake))
-    assert(item.icon(item.index(doom))=="items:d2m_doom" and item.icon(item.index(quake))=="items:d2m_quake")
-    local spec={item=doom,image="doom.img",sectors=32768,label="Doom"}
+    local tools,source="peka_media:disk_tools","peka_media:disk_source"
+    assert(api.VERSION==1 and api.image(tools)=="peka_media:disks/tools.img")
+    assert(hardware.fits(9,tools) and hardware.fits(9,source) and not hardware.fits(7,source))
+    assert(item.icon(item.index(tools))=="items:d2dev_tools" and item.icon(item.index(source))=="items:d2dev_source")
+    local spec={item=tools,image="tools.img",sectors=32768,label="Peka Dev"}
     assert(api.register(spec))
+    -- У штатных дисков одинаковая ёмкость. Для проверки замены задаём SRC 32 МиБ.
+    local large={item=source,label="Исходники PekOS",image="source.img",sectors=65536}
+    assert(api.image(source)=="peka_media:disks/source.img")
+    api.clear()
+    assert(api.register(spec) and api.register(large))
     spec.image="other.img"
     assert(not api.register(spec))
-    assert(api.image(doom)=="peka_media:disks/doom.img")
-    choose(box,9,doom)
+    assert(api.image(tools)=="peka_media:disks/tools.img")
+    choose(box,9,tools)
     local config=assert(hardware.configure(box.parts))
     assert(config.disk==32768)
     local disk=assert(storage.mount(box,9,config.disk))
@@ -36,21 +41,21 @@ return function(box,pid,case,choose)
     assert(case.exchange(box,pid,9,choice,pc))
     assert(not disk.store and not disk.data and select(2,disk:transfer(0,1))==-4)
     local drive=pc.bus.drive
-    assert(drive.caps==5 and drive.value==65536 and box.parts[9]==quake)
+    assert(drive.caps==5 and drive.value==65536 and box.parts[9]==source)
     local active=drive.disk
     assert(active:transfer(0,1)==string.rep("Q",512))
     -- Если в паке пропал файл, обмен возвращает обе вещи на прежние места
     api.clear()
-    assert(not api.image(doom) and not hardware.fits(9,quake))
-    for _,bad in ipairs({"../doom.img","other:doom.img","a/b.img",""}) do
+    assert(not api.image(tools) and not hardware.fits(9,source))
+    for _,bad in ipairs({"../tools.img","other:tools.img","a/b.img",""}) do
         spec.image=bad
         assert(not api.register(spec))
     end
     spec.image="missing.img"
     assert(api.register(spec))
-    assert(api.register{item=quake,label="Quake",image="quake.img",sectors=65536})
+    assert(api.register(large))
     assert(not case.exchange(box,pid,9,case.choice(bag,8),pc))
-    assert(item.name(inventory.get(bag,8))==doom and item.name(inventory.get(box.inv,8))==quake)
+    assert(item.name(inventory.get(bag,8))==tools and item.name(inventory.get(box.inv,8))==source)
     assert(drive.disk==active and active:transfer(0,1)==string.rep("Q",512))
     assert(case.exchange(box,pid,9,nil,pc) and not active.store and not drive.disk)
     -- С тем же паком оба обычных носителя должны остаться чистыми и доступными для записи

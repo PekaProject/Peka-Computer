@@ -78,7 +78,6 @@ luajit examples/d2/host.lua build/script.d2
 | Консоль | `task standalone:play` | Загрузка PekOS |
 | VoxelCore | `task voxelcore:build` | Сборка мода |
 | Media | `task media:package` | Упаковка набора дискет |
-| Порты | `task doom:disk`, `task quake:disk` | Сборка из локальных ресурсов владельца |
 | Выпуск | `task help:release` | Команды для [подготовки выпуска](RELEASES.md) |
 
 Для общей настройки `task doctor` ищет CMake, Clang и LuaJIT, а `task setup` дополнительно собирает d2cc. Команда `task build` собирает PekOS, Dev и мод. Для проверки импортов и тестов LuaJIT выполните `task test`. Команда `task clean` удаляет сборку компилятора и собранные паки в `build/`. Она сохраняет образы дисков, профили и архивы в `dist/`.

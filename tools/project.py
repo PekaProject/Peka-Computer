@@ -1,11 +1,9 @@
 """Команды разработки Peka. Внешние процессы работают с отдельным профилем."""
 
 import argparse
-from contextlib import nullcontext
 import hashlib
 import json
 import os
-from pathlib import Path
 import random
 import re
 import shutil
@@ -14,8 +12,11 @@ import subprocess
 import sys
 import tempfile
 import zipfile
+from contextlib import nullcontext
+from pathlib import Path
 
-from disk import pack as pack_disk, check_boot
+from disk import check_boot
+from disk import pack as pack_disk
 from paths import BUILD, DEMO, ROOT
 from screen import FRAME_HASHES, check_frames, write_png
 
@@ -189,6 +190,7 @@ def run(cmd, cwd, env, log, timeout):
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             timeout=timeout,
+            check=False,
         )
     except subprocess.TimeoutExpired as exc:
         log.write_bytes(exc.stdout or b"")
@@ -221,7 +223,14 @@ def run(cmd, cwd, env, log, timeout):
             ):
                 continue
         errors.append(s)
-    if proc.returncode or lines.count("D2_DONE") != 1 or errors:
+    # При закрытии окна движок завершает Lua до возврата из sleep_until.
+    closed = (
+        env.get("D2_PLAY") == "yes"
+        and "D2_INTERACTIVE" in lines
+        and "D2_DONE" not in lines
+        and any(line.endswith("] engine finished") for line in lines)
+    )
+    if proc.returncode or errors or (not closed and lines.count("D2_DONE") != 1):
         print("\n".join(errors + lines[-12:]), file=sys.stderr)
         raise SystemExit(f"Сбой тестов, журнал в {log}")
     for line in lines:
@@ -315,7 +324,6 @@ def tests(args):
     graphical = args.action in ("display", "play")
     env["D2_PLAY"] = "yes" if args.action == "play" else "no"
     env["D2_DIRECT"] = "yes" if args.firmware else "no"
-    env["D2_GAME_CHECK"] = "yes" if getattr(args, "game_check", False) else "no"
     scenario = getattr(args, "scenario", None)
     env["D2_MONITORS"] = "yes" if getattr(args, "monitors", False) else "no"
     env["D2_DESK"] = "yes" if getattr(args, "desk", False) else "no"
@@ -342,9 +350,10 @@ def tests(args):
         and args.action == "display"
         else "no"
     )
-    runner = ROOT / "tests" / ("display.lua" if graphical else "run.lua")
+    scripts = getattr(args, "test_dir", ROOT / "tests")
+    runner = scripts / ("display.lua" if graphical else "run.lua")
     if getattr(args, "pc", False):
-        runner = ROOT / "tests/assembly.lua"
+        runner = scripts / "assembly.lua"
     if args.action == "test":
         exe = shutil.which(os.getenv("LUAJIT", "luajit"))
         if not exe:
@@ -363,9 +372,10 @@ def tests(args):
         env.pop("D2_UPGRADE_HDD", None)
         archive = getattr(args, "upgrade_from", None)
         if archive:
-            import system
-            from volume import volume, CAPACITY
             from appinfo import DESCRIPTOR, OFFSET
+            from volume import CAPACITY, volume
+
+            import system
 
             env["PEK_VERSION"] = system.version()
             with tempfile.TemporaryDirectory(dir=BUILD) as folder:
@@ -496,8 +506,9 @@ def tests(args):
             shutil.copyfile(args.system_image, disks / "boot.img")
         if getattr(args, "monitors", False):
             # Стенд загружается с A. Таблица нужна только в его временном профиле
-            from system import examples, guest_compiler
             from volume import volume
+
+            from system import examples, guest_compiler
 
             volume(disks / "boot.img", files=examples(guest_compiler(), "video"))
         if args.firmware or (not getattr(args, "pc", False) and args.action != "play"):
@@ -561,15 +572,16 @@ def tests(args):
         if args.action == "play" and getattr(args, "pc", False):
             if persistent or getattr(args, "keep_profile", False):
                 print(f"Профиль VoxelCore сохранится в {local}", flush=True)
-            print(
-                "ПКМ по корпусу открывает инвентарь. Откройте монитор или возьмите PT 80 из слота 7 и нажмите ПКМ по корпусу. Shift + Esc возвращает в мир. F8 завершает сеанс.",
-                flush=True,
-            )
-            if args.bios:
+            if not scenario:
                 print(
-                    "Во время заставки M1 нажмите F2 для настроек BIOS или F10 для выбора диска.",
+                    "ПКМ по корпусу открывает инвентарь. Откройте монитор или возьмите PT 80 из слота 7 и нажмите ПКМ по корпусу. Shift + Esc возвращает в мир. F8 завершает сеанс.",
                     flush=True,
                 )
+                if args.bios:
+                    print(
+                        "Во время заставки M1 нажмите F2 для настроек BIOS или F10 для выбора диска.",
+                        flush=True,
+                    )
         try:
             lines = run(cmd, base, env, log, args.timeout)
         finally:
@@ -585,7 +597,7 @@ def tests(args):
         return lines
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "action", choices=["build", "package", "test", "headless", "display", "play"]
@@ -618,11 +630,6 @@ def main():
     )
     parser.add_argument(
         "--bios", action="store_true", help="Загрузить компьютер через BIOS"
-    )
-    parser.add_argument(
-        "--game-check",
-        action="store_true",
-        help="Проверить сохранение локального порта с диска",
     )
     parser.add_argument(
         "--desk", action="store_true", help="Проверить окна через монитор Peka"
@@ -671,7 +678,7 @@ def main():
         "--boot", type=Path, help="Свой образ D2B1 для заводского разъёма A"
     )
     parser.add_argument("--boot-label", help="Название диска в инвентаре")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.pack and (
         not args.pc
         or args.action not in ("display", "play", "headless")
@@ -722,16 +729,11 @@ def main():
     if args.desk and (
         args.action != "display"
         or args.monitors
-        or args.game_check
         or not (args.system or args.hdd)
     ):
         parser.error("Проверке PekOS нужна системная дискета или готовый HDD")
-    if args.monitors and (not args.system or args.game_check):
+    if args.monitors and not args.system:
         parser.error("Стенд мониторов требует систему PekOS без проверки сохранений")
-    if args.game_check and (
-        not args.system or args.action != "display" or len(args.data) != 1
-    ):
-        parser.error("Нужна PekOS с одним установочным диском")
     if args.system_image and (not args.system or not args.system_image.is_file()):
         parser.error("Для --system-image нужен --system и существующий образ")
     if args.system and (not args.bios or args.floppy or args.hdd):
@@ -772,8 +774,6 @@ def main():
         "system",
         "desk",
         "d2cc",
-        "doom",
-        "doom/play",
     }:
         parser.error("Неизвестный набор тестов")
     if args.timeout <= 0 or not 1 <= args.seed <= 1000000:
@@ -801,7 +801,7 @@ def main():
             (BUILD / f"{name}.bin").unlink(missing_ok=True)
         picture = "bios.png" if args.bios else "case.png" if args.pc else "display.png"
         if args.system:
-            picture = "os-game.png" if args.game_check else "os-shell.png"
+            picture = "os-shell.png"
             if args.monitors:
                 picture = "video-wall.png"
         if args.bios and (args.floppy or args.hdd):
