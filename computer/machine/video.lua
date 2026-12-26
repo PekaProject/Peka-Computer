@@ -1,7 +1,7 @@
 local bounded=require("vm.verify").bounded
 local Indexed=require("machine.indexed")
 local Video={modes={{320,200},{320,240},{400,300},{512,384},{640,400},{640,480},
-                    {800,500},{960,600},{1024,640}}}
+                    {800,500},{960,600},{1024,640},{128,128},{204,128}}}
 
 function Video.valid(w,h)
     for i=1,#Video.modes do

@@ -12,6 +12,7 @@ local network=require("machine.network")
 local crypto=require("machine.crypto")
 local shared=require("machine.shared")
 local usb=require("machine.usb")
+local fixed=require("machine.fixed")
 local text=require("machine.text")
 local keyboard=require("machine.keyboard")
 local Computer={width=320,height=200,inputMode=0}
@@ -184,13 +185,14 @@ function Computer:service(stop,remaining)
             self.wakeAt=self:seconds()+arg/1000
             return "sleep",nil,arg/1000
         end
-    elseif port==34 or port==36 or port==37 or port==41 or port==42 or port==44 then
+    elseif port==34 or port==36 or port==37 or port==41 or port==42 or port==44 or port==45 then
         local code,index,cost
         if port==34 then code,index,cost=graphics.request(self,arg)
         elseif port==37 then code,cost=network.request(self,arg)
         elseif port==41 then code,cost=crypto.request(self,arg)
         elseif port==42 then code,cost=shared.request(self,arg)
         elseif port==44 then code,cost=usb.request(self,arg)
+        elseif port==45 then code,cost=fixed.request(self,arg)
         else code,cost=raster.request(self,arg) end
         if code~=nil then cpu:resume(code) end
         if cost and cost>(remaining or 0) then
@@ -295,10 +297,11 @@ local function run(self,budget,stop)
         if spent==budget then return "budget",spent end
     end
     repeat
-        -- Не дробим обычный базовый блок большой программы на границе кванта
+        -- У задач с частыми вызовами порта 45 и у крупных программ
+        -- оставляем целый базовый блок до следующего кванта.
         local cpu=self.cpu
-        local step=cpu.image.info.compact and cpu.slice or cpu.run
-        local state,used,result=step(cpu,budget-spent)
+        local step=(cpu.image.info.compact or cpu.fixedMemory) and cpu.slice or cpu.run
+        local state,used,result=step(cpu,budget-spent,cpu.fixedMemory~=nil)
         spent=spent+used
         if state~="wait" then return state,spent,result end
         local event,extra,delay=self:service(stop,budget-spent)

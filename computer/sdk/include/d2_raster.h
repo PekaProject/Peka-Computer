@@ -6,7 +6,7 @@
 /* Индексный цвет, глубина из старших 16 бит знакового 1.31. Адрес 0 отключает буфер */
 enum {
     D2_R_SPANS = 1, D2_R_TRIANGLES = 2, D2_R_SCALE = 4, D2_R_COVERAGE = 8, D2_R_PROJECT = 16, D2_R_AFFINE = 32,
-    D2_R_TRANSFORM = 64, D2_R_LIGHTMAP = 128, D2_R_BLEND = 256,
+    D2_R_TRANSFORM = 64, D2_R_LIGHTMAP = 128, D2_R_BLEND = 256, D2_R_PACKED = 512,
     D2_POINTS_U8N = 1, D2_POINTS_XYZ = 2,
     D2_R_MAX_SPANS = 1024, D2_R_MAX_TRIANGLES = 128, D2_R_MAX_PIXELS = 65536
 };
@@ -57,6 +57,35 @@ typedef struct {
     int adjust_u,adjust_v; /* Для LIGHTMAP смещение в текселях, count задаёт шаг сетки */
     unsigned shades; /* D2_R_AFFINE и D2_R_LIGHTMAP. 64 ряда по 256 индексов или 0 */
 } d2_raster;
+
+/* Два индекса на байт, левый в младших четырёх битах. Палитра из 16 байт.
+   BLIT: прямоугольники назначения и источника, обрезка в координатах назначения.
+   TILES: от (x,y) до (w,h) включительно, flags>>8 дробных бит UV.
+   MAP: w и h в тайлах, (u,v) - первая ячейка карты.
+   MASK: src - список из u масок w на h бит, v - правое поле.
+   RECT: u и v задают два индекса (бит 4 пропускает пиксель), flags - узор 4x4,
+   du - радиус скругления, dv - контур (1) или заливка (0). */
+enum {
+    D2_I4_EXPAND=1, D2_I4_BLIT=2, D2_I4_TILES=3, D2_I4_RECT=4,
+    D2_I4_MAP=5, D2_I4_MASK=6, D2_I4_LINE=7, D2_I4_ELLIPSE=8
+};
+typedef struct { int x,y; unsigned mask,inks; } d2_i4_mask;
+typedef struct {
+    unsigned size,version,op,mode;
+    unsigned dst,src,palette,side;
+    int x,y,w,h;
+    int u,v,du,dv;
+    unsigned flags;
+    struct { int left,top,right,bottom; } clip;
+    struct { unsigned map,bytes,stride,bank,attrs,mask,window; } tiles;
+} d2_packed;
+
+static inline int d2_packed_submit(d2_packed *cmd) {
+    cmd->size=sizeof(*cmd);
+    cmd->version=1;
+    cmd->op=D2_R_PACKED;
+    return d2_sys(D2_RASTER,D2_ADDR(cmd));
+}
 
 /* Палитра RGB888 и обратная таблица RGB555 -> индекс. Маска A8 может быть нулевой */
 typedef struct { unsigned palette,lookup,mask,opacity; } d2_blend;

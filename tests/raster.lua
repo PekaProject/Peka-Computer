@@ -43,8 +43,69 @@ return function(lab)
     pool:clear()
     pc,pool=new("d2_video")
     local cpu=pc.cpu
-    assert(command(-1)==511 and pc.bus.devices[3].caps==511)
+    assert(command(-1)==1023 and pc.bus.devices[3].caps==511)
     assert(command(cpu.size-95)==-2 and command(-2)==-2 and command()==-2)
+    do
+        -- I4: младшая половина байта соответствует левому пикселю.
+        local dst,src,pal,tiles,attrs=8192,16384,25000,26000,32000
+        local zero=("\0"):rep(8192)
+        cpu:write(dst,zero)
+        cpu:write(src,zero)
+        cpu:write(pal,string.char(16,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15))
+        local function i4(op,w,h,u,v,du,dv,flags,side)
+            side=side or 8
+            cpu:write(0,pack(112,1,512,op,dst,src,pal,side,0,0,w,h,u or 0,v or 0,
+                du or 0,dv or 0,flags or 0,0,0,side,side,tiles,4096,128,0,attrs,0,65535))
+        end
+        i4(1,0,0)
+        cpu:write(src,string.char(0x21,0x30))
+        local result,cost=command()
+        assert(result==0 and cost==32 and cpu:read(dst,4)==string.char(1,2,16,3))
+        for _,bad in ipairs({{0,96},{16,src},{20,cpu.size-31},{24,dst},{28,9},{28,258}}) do
+            i4(1,0,0)
+            cpu:write(bad[1],pack(bad[2]))
+            assert(command()==-2)
+        end
+        cpu:write(cpu.size-96,pack(112,1,512))
+        assert(command(cpu.size-96)==-2)
+        -- Отражение, обрезка и прозрачный индекс.
+        i4(2,4,1,0,0,4,1,1)
+        cpu:write(dst,"\255\255")
+        cpu:write(68,pack(1,0,3,1))
+        assert(command()==0 and cpu:read(dst,2)==string.char(0xff,0xf2))
+        cpu:write(76,pack(9))
+        assert(command()==-2)
+        i4(4,4,2,5,6,0,0,0xa000)
+        assert(command()==0 and cpu:read(dst,2)=="VV" and cpu:read(dst+4,2)=="UU")
+        i4(7,3,0,1,2)
+        assert(command()==0 and cpu:read(dst,2)=="\17\17")
+        cpu:write(40,pack(4096))
+        assert(command()==-2)
+        i4(8,3,3,7,7,1,0)
+        assert(command()==0 and cpu:read(dst+4,1)=="w")
+        cpu:write(56,pack(8))
+        assert(command()==-2)
+        i4(6,2,1,1,0)
+        cpu:write(src,pack(0,0,2,0x04030201))
+        assert(command()==0 and cpu:read(dst,1)=="\18")
+        cpu:write(48,pack(129))
+        assert(command()==-2)
+        cpu:write(src,zero)
+        cpu:write(src+4,"B")
+        cpu:write(tiles,"\1")
+        for _,op in ipairs({3,5}) do
+            cpu:write(dst,zero)
+            i4(op,1,op==3 and 0 or 1,0,0,1,0,0,128)
+            assert(command()==0 and cpu:read(dst,1)=="B")
+            for _,bad in ipairs({{84,cpu.size-4095},{92,0},{96,4096},{64,17*256}}) do
+                local old=cpu:read(bad[1],4)
+                cpu:write(bad[1],pack(bad[2]))
+                assert(command()==-2 and cpu:read(dst,1)=="B")
+                cpu:write(bad[1],old)
+            end
+        end
+        lab.record("Растр I4","все восемь режимов, прозрачность, обрезка и границы")
+    end
     local one,half,quarter,two=0x3f800000,0x3f000000,0x3e800000,0x40000000
     local color,depth,tex,list=128,160,256,512
     local function setup(op,count,tw,th)

@@ -11,7 +11,8 @@ local coverage=require("machine.coverage")
 local project=require("machine.project")
 local triangles=require("machine.triangles")
 local transform=require("machine.transform")
-local Raster={caps=511}
+local packed=require("machine.packed")
+local Raster={caps=1023}
 local blend=mem.blend
 local pixels=65536
 
@@ -206,8 +207,13 @@ function Raster.request(pc,addr)
     local cpu=pc.cpu
     if not bounded(addr,0,cpu.size-96) then return -2,0 end
     local m,size=cpu.owner.bytes,cpu.size
-    if word(m,addr)~=96 or word(m,addr+4)~=1 then return -2,0 end
-    local op=word(m,addr+8)
+    local bytes,op=word(m,addr),word(m,addr+8)
+    if word(m,addr+4)~=1 then return -2,0 end
+    if op==512 then
+        if bytes~=112 or addr>size-112 then return -2,0 end
+        return packed.request(m,size,addr)
+    end
+    if bytes~=96 then return -2,0 end
     local q=pc.rasterScratch
     if not q then q={x={},y={},len={}} pc.rasterScratch=q end
     q.w,q.h=word(m,addr+12),word(m,addr+16)

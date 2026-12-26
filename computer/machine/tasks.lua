@@ -159,7 +159,7 @@ function Tasks.control(pc,arg)
 end
 
 function Tasks.allowed(pc,port)
-    if port==4 or port==10 or port==31 or port==33 or port==38 or port==41 or port==43 then return true end
+    if port==4 or port==10 or port==31 or port==33 or port==38 or port==41 or port==43 or port==45 then return true end
     local mask=access[port]
     return mask and band(pc.current.rights,mask)~=0
 end

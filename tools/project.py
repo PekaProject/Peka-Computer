@@ -20,7 +20,7 @@ from paths import BUILD, DEMO, ROOT
 from screen import FRAME_HASHES, check_frames, write_png
 
 MOD = BUILD / "content" / "peka"
-SUITES = "test,isa,float,devices,hardware,drives,peripherals,processes,graphics,raster,panels,lan,hibernate,limits,fuzz,boot"
+SUITES = "test,isa,float,devices,hardware,drives,peripherals,processes,graphics,raster,fixed,panels,lan,hibernate,limits,fuzz,boot"
 
 
 def build(boot=None, label=None):

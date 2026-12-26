@@ -103,7 +103,7 @@ return function(lab)
         for turn=1,20 do
             local grant = turn%3==0 and random(4096) or random(46)-1
             local _,got
-            if i%2==0 then _,got=m:slice(grant) else _,got=m:run(grant) end
+            if i%2==0 then _,got=m:slice(grant,i%4==0) else _,got=m:run(grant) end
             assert(got<=grant and (got>0 or grant==0))
             local _,cost = ref:run(i%2==0 and got or grant)
             if cost~=got or not compare(ref,m) then
