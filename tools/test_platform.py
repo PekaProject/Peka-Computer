@@ -62,7 +62,7 @@ def custom_pack(src, pc, kernel):
     with zipfile.ZipFile(archive) as z:
         if z.read("peka/disks/boot.img") != kernel.read_bytes():
             raise ValueError("В заводской сборке другой диск")
-        if b"Kernel SDK" not in z.read("peka/modules/media_api.lua"):
+        if b"Kernel SDK" not in z.read("peka/modules/disk_api.lua"):
             raise ValueError("В загруженном моде нет имени диска")
     print(
         "VoxelCore   отдельная сборка мода с пользовательским ядром без system/",

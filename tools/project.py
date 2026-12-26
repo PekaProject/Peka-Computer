@@ -90,11 +90,11 @@ def build(boot=None, label=None):
     for path in (target / "texts").glob("*.txt"):
         text = path.read_text(encoding="utf-8").replace("{boot}", label)
         path.write_bytes(text.encode("utf-8"))
-    media = target / "modules/media_api.lua"
-    text = media.read_text(encoding="utf-8").replace(
+    disk_api = target / "modules/disk_api.lua"
+    text = disk_api.read_text(encoding="utf-8").replace(
         '"{boot}"', json.dumps(label, ensure_ascii=False)
     )
-    media.write_bytes(text.encode("utf-8"))
+    disk_api.write_bytes(text.encode("utf-8"))
     # VoxelCore загружает модули из виртуальной файловой системы пакета.
     pattern = re.compile(
         r'require\("((?:machine|vm|voxelcore\.peka\.modules)\.[a-z_]+)"\)'
@@ -114,13 +114,10 @@ def build(boot=None, label=None):
 
 
 def package(boot=None, label=None):
-    target = build(boot, label)
-    return archive_pack(target, "Peka", "-custom" if boot else "")
-
-
-def archive_pack(pack, title, suffix=""):
+    pack = build(boot, label)
+    suffix = "-custom" if boot else ""
     metadata = json.loads((pack / "package.json").read_text(encoding="utf-8"))
-    target = ROOT / "dist" / f"{title}-{metadata['version']}{suffix}.zip"
+    target = ROOT / "dist" / f"Peka-{metadata['version']}{suffix}.zip"
     files = {
         path.relative_to(pack.parent).as_posix(): path
         for path in sorted(pack.rglob("*"))
@@ -331,9 +328,9 @@ def tests(args):
     boot = getattr(args, "boot", None)
     env["D2_OS"] = "yes" if getattr(args, "system", False) or boot else "no"
     media = getattr(args, "data", None) or []
-    media_pack = getattr(args, "media_pack", None)
+    disk_pack = getattr(args, "disk_pack", None)
     env["D2_DEV_DISKS"] = "yes" if getattr(args, "dev_disks", False) else "no"
-    env["D2_MEDIA_PACK"] = "yes" if media_pack else "no"
+    env["D2_DISK_PACK"] = disk_pack.name if disk_pack else ""
     env["D2_MEDIA"] = str(len(media))
     env["D2_MEDIA_LARGE"] = "".join(
         "1" if disk.stat().st_size > 16 * 1024**2 else "0" for disk in media
@@ -477,11 +474,11 @@ def tests(args):
             if target.exists():
                 shutil.rmtree(target)
             shutil.copytree(ROOT / "examples/usb_clock", target)
-        if media_pack:
-            target = local / "content" / media_pack.name
+        if disk_pack:
+            target = local / "content" / disk_pack.name
             if target.exists():
                 shutil.rmtree(target)
-            shutil.copytree(media_pack, target)
+            shutil.copytree(disk_pack, target)
         for i, image in enumerate(media, 1):
             shutil.copyfile(
                 image, local / "content" / MOD.name / f"programs/data{i}.img"

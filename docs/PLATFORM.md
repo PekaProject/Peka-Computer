@@ -77,14 +77,14 @@ luajit examples/d2/host.lua build/script.d2
 | Dev | `task dev:build` | Подготовка дискет DEV и SRC без запуска игры |
 | Консоль | `task standalone:play` | Загрузка PekOS |
 | VoxelCore | `task voxelcore:build` | Сборка мода |
-| Media | `task media:package` | Упаковка набора дискет |
+| VoxelCore | `task voxelcore:dev` | Постоянный мир с DEV и SRC |
 | Выпуск | `task help:release` | Команды для [подготовки выпуска](RELEASES.md) |
 
 Для общей настройки `task doctor` ищет CMake, Clang и LuaJIT, а `task setup` дополнительно собирает d2cc. Команда `task build` собирает PekOS, Dev и мод. Для проверки импортов и тестов LuaJIT выполните `task test`. Команда `task clean` удаляет сборку компилятора и собранные паки в `build/`. Она сохраняет образы дисков, профили и архивы в `dist/`.
 
 ### Миры VoxelCore
 
-Оба режима используют профиль `.local/profiles/play/`. Команда `task voxelcore:play` работает с миром PekaDev, а `task voxelcore:dev` - с PekaDevelopment. Перед запуском Dev обновляются мод и пак Media. Расстановка ПК и выдача дискет происходят только при создании мира. При следующем открытии сохраняются инвентарь, блоки и состояние машин. Для выхода из Dev с сохранением нажмите F8.
+Оба режима используют профиль `.local/profiles/play/`. Команда `task voxelcore:play` работает с миром PekaDev, а `task voxelcore:dev` - с PekaDevelopment. При запуске `task voxelcore:dev` обновляются мод и образы DEV и SRC. Дискеты подключаются через [Disk API](DISK_API.md) только в мире разработки. Расстановка ПК и выдача дискет происходят только при создании мира. При следующем открытии сохраняются инвентарь, блоки и состояние машин. Для выхода из Dev с сохранением нажмите F8.
 
 Для сброса закройте игру и выполните `task voxelcore:reset -- dev` или `task voxelcore:reset -- play`. Команда переносит только выбранный мир в `.local/profiles/play/backups/` и выводит путь. Новый мир появится при следующем запуске. Если от предыдущего запуска осталась папка без `world.json`, перед созданием мира она тоже переносится в резервную папку.
 

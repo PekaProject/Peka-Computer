@@ -2,8 +2,8 @@
 return function(lab)
     local disk
     if lab.game and os.getenv("D2_OS")=="yes" then
-        local media=require("peka:media_api")
-        local path=assert(media.image("peka:"..media.boot))
+        local disks=require("peka:disk_api")
+        local path=assert(disks.image("peka:"..disks.boot))
         disk=Bytearray_as_string(file.read_bytes(path))
     else
         disk=lab.read("kernel.img")
