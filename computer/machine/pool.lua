@@ -43,13 +43,14 @@ function Pool:boot(pc,image,device)
     return 0
 end
 
-function Pool:acquire(id)
+function Pool:acquire(id,firmware)
     assert(type(id)=="string" and #id>0,"Нужен идентификатор ПК")
     if self.entries[id] then return self.entries[id] end
     if self.count>=self.count_limit then return nil,"Лимит ПК" end
-    if self.bytes+self.image.ram>self.ram_limit then return nil,"Лимит ОЗУ мира" end
-    local pc=Computer.new(self.image,nil,self.font,self.proof,self.version)
-    pc.pool=self
+    firmware=firmware or self.image
+    if self.bytes+firmware.ram>self.ram_limit then return nil,"Лимит ОЗУ мира" end
+    local pc=Computer.new(firmware,nil,self.font,self.proof,self.version)
+    pc.pool,pc.firmware=self,firmware
     self.entries[id]=pc
     self.count=self.count+1
     self.bytes=self.bytes+pc.cpu.size

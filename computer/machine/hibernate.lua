@@ -285,7 +285,7 @@ local function readTasks(r,pc,pool,loader,bus,state)
         if main then checkBoot(bus.source.disk,binary,r.yield) end
         local image=pool.images[binary]
         if not image then
-            local step=loader(binary,pool.image.mode)
+            local step=loader(binary,pc.firmware.mode)
             repeat
                 image=step()
                 if r.yield then r.yield() end
@@ -299,7 +299,7 @@ local function readTasks(r,pc,pool,loader,bus,state)
     local system=r:bool()
     assert(system==(bus.source~=nil),"Неверный источник программы")
     if not system then
-        state.cpu=context(pool.image)
+        state.cpu=context(pc.firmware)
         return total
     end
     local sys={pool=pool,loader=loader,slots={}}
@@ -357,7 +357,7 @@ function H.save(pc,pool,checksum)
     local w=Archive.writer()
     w:raw(magic)
     w:str(tostring(pc.box.serial or pc.box.inv))
-    w:str(assert(pool.image.binary,"Нужна двоичная прошивка"))
+    w:str(assert(pc.firmware.binary,"Нужна двоичная прошивка"))
     w:bool(pc.bios or pc.system)
     for i=1,#Hardware.slots do w:str(pc.box.parts[i] or "") end
     w:str(pc.box.parts.medium or "")
@@ -414,7 +414,7 @@ function H.restore(bytes,pc,pool,loader,yield,checksum)
     local r=Archive.reader(bytes,yield,checksum)
     assert(r:raw(#magic)==magic,"Другая версия снимка")
     assert(r:str(32)==tostring(pc.box.serial or pc.box.inv),"Корпус заменён")
-    assert(r:str(limits.file)==pool.image.binary,"Изменилась прошивка")
+    assert(r:str(limits.file)==pc.firmware.binary,"Изменилась прошивка")
     assert(r:bool()==(pc.bios~=nil),"Другой режим запуска")
     for i=1,#Hardware.slots do
         assert(r:str(64)==(pc.box.parts[i] or ""),"Изменились комплектующие")

@@ -6,9 +6,9 @@ return function(lab)
         return string.char(n%256,f(n/256)%256,f(n/65536)%256,f(n/16777216)%256)
     end
     local now=1
-    local function new(image,disk,extra)
+    local function new(image,disk,extra,firmware)
         local pool=lab.pool.new(image,131072)
-        local pc=pool:acquire("case")
+        local pc=pool:acquire("case",firmware)
         pc.box={inv=42,parts={unpack(lab.hardware.factory)}}
         pc.hardware=lab.hardware.configure(pc.box.parts)
         pc:startClock(function() return now end)
@@ -187,6 +187,24 @@ return function(lab)
     local pages={}
     function store.read(k) return pages[k] end
     function store.write(k,v) pages[k]=v return 0 end
+    -- Две разные прошивки делят лимит ОЗУ. Снимок до передачи управления диску
+    -- восстанавливается только на прошивке именно этого экземпляра.
+    do
+        local custom=vm.prepare(binary({{"iconst",1,42},{"ret",1}},65535))
+        local unit,mixed=new(image,Disk.open(store,65536),nil,custom)
+        local regular=assert(mixed:acquire("regular"))
+        assert(regular.cpu.image==image and unit.cpu.image==custom and mixed.bytes==mixed.ram_limit)
+        assert(not mixed:acquire("extra",custom))
+        assert(unit.cpu:run(1)=="budget")
+        local snapshot=H.save(unit,mixed)
+        reject(snapshot,"Изменилась прошивка",new(image,Disk.open(store,65536)))
+        local resumed,park=new(image,Disk.open(store,65536),nil,custom)
+        H.restore(snapshot,resumed,park,vm.loader)
+        assert(resumed.cpu.image==custom and resumed.cpu:run(1)=="halt" and resumed.cpu.value==42)
+        assert(park.bytes==custom.ram)
+        mixed:clear()
+        park:clear()
+    end
     local hdd=Disk.open(store,65536)
     pc,pool=new(image,hdd)
     assert(pool:boot(pc,root,pc.bus.hdd)==0)

@@ -329,6 +329,8 @@ def tests(args):
     env["D2_OS"] = "yes" if getattr(args, "system", False) or boot else "no"
     media = getattr(args, "data", None) or []
     disk_pack = getattr(args, "disk_pack", None)
+    addon = getattr(args, "addon", None)
+    env["D2_ADDON"] = addon.name if addon else ""
     env["D2_DEV_DISKS"] = "yes" if getattr(args, "dev_disks", False) else "no"
     env["D2_DISK_PACK"] = disk_pack.name if disk_pack else ""
     env["D2_MEDIA"] = str(len(media))
@@ -479,6 +481,8 @@ def tests(args):
             if target.exists():
                 shutil.rmtree(target)
             shutil.copytree(disk_pack, target)
+        if addon:
+            shutil.copytree(addon, local / "content" / addon.name)
         for i, image in enumerate(media, 1):
             shutil.copyfile(
                 image, local / "content" / MOD.name / f"programs/data{i}.img"
@@ -640,6 +644,7 @@ def main(argv=None):
         help="Системная дискета для временного профиля VoxelCore",
     )
     parser.add_argument("--pack", type=Path, help="Запустить ПК из готового ZIP Peka")
+    parser.add_argument("--addon", type=Path, help="Дополнительный пак для сценария ПК")
     parser.add_argument(
         "--keep-profile",
         action="store_true",
@@ -676,6 +681,26 @@ def main(argv=None):
     )
     parser.add_argument("--boot-label", help="Название диска в инвентаре")
     args = parser.parse_args(argv)
+    if args.addon:
+        if (
+            not args.pc
+            or not args.scenario
+            or args.action not in ("display", "play", "headless")
+        ):
+            parser.error("--addon требует запуска ПК с --pc и --scenario")
+        try:
+            manifest = (args.addon / "package.json").read_text(encoding="utf-8")
+            package_id = json.loads(manifest)["id"]
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            parser.error(f"Ошибка чтения package.json дополнительного пака  {error}")
+        if (
+            package_id != args.addon.name
+            or not re.fullmatch(r"[a-z][a-z0-9_-]*", package_id)
+            or package_id in ("core", "base", MOD.name)
+        ):
+            parser.error(
+                "--addon требует отдельный каталог с именем пака из package.json"
+            )
     if args.pack and (
         not args.pc
         or args.action not in ("display", "play", "headless")
@@ -724,9 +749,7 @@ def main(argv=None):
     ):
         parser.error("Укажите сценарий проверки ПК через --scenario")
     if args.desk and (
-        args.action != "display"
-        or args.monitors
-        or not (args.system or args.hdd)
+        args.action != "display" or args.monitors or not (args.system or args.hdd)
     ):
         parser.error("Проверке PekOS нужна системная дискета или готовый HDD")
     if args.monitors and not args.system:
