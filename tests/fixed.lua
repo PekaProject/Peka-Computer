@@ -90,6 +90,18 @@ return function(lab)
     cpu:write(q+52,pack(cpu.size-4))
     cpu:write(cpu.size-4,pack(1))
     assert(command(q)==1 and cpu:read(cpu.size-4,4)==pack(270369) and cpu:read(base,8)==pack(4,3))
+    -- REMAP с одним числом оставляет палитру и PC интерпретатору.
+    reset()
+    local surface,palette=24000,24100
+    cpu:write(q+32,pack(surface))
+    cpu:write(surface,pack(8,24200,palette,24300,24304,24308,24309,0,0))
+    cpu:write(palette,string.rep(string.char(7),16))
+    cpu:write(ids+1,string.char(49))
+    cpu:write(base,pack(1,22,0,3,5*65536,3))
+    cpu:write(code,pack(abc(42,0,2,1),63))
+    assert(command(q)==0 and cpu:read(ci+28,4)==pack(code) and cpu:read(palette,1)==string.char(7))
+    cpu:write(code,pack(abc(42,0,3,1),63))
+    assert(command(q)==1 and cpu:read(palette,1)==string.char(5))
     pool:clear()
     lab.record("Порт 45","числа 16.16, границы задачи, остановка, лимит и повтор")
 end

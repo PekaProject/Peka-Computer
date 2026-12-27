@@ -664,11 +664,12 @@ local function remap(m,size,p,ra,b,c)
         if not m.ready and not surface(m,size,p) then return end
         return palette(m,size,word(m,ra+8))
     end
-    if b<2 or b>3 or c<1 or c>2 or word(m,ra+12)~=3 or (b==3 and word(m,ra+20)~=3) then return end
+    -- Один числовой аргумент сбрасывает целую палитру. Это делает плеер.
+    if b~=3 or c<1 or c>2 or word(m,ra+12)~=3 or word(m,ra+20)~=3 then return end
     if not m.ready and not surface(m,size,p) then return end
     local addr=m.pal+band(shr(word(m,ra+8),16),15)
     local old=m.b[addr]
-    m.b[addr]=band(old,16)+(b==3 and band(shr(word(m,ra+16),16),15) or 0)
+    m.b[addr]=band(old,16)+band(shr(word(m,ra+16),16),15)
     if c==2 then number(m,ra,band(old,15)*65536) end
     return true
 end
