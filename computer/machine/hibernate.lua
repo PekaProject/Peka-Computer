@@ -360,6 +360,7 @@ function H.save(pc,pool,checksum)
     w:str(assert(pool.image.binary,"Нужна двоичная прошивка"))
     w:bool(pc.bios or pc.system)
     for i=1,#Hardware.slots do w:str(pc.box.parts[i] or "") end
+    w:str(pc.box.parts.medium or "")
     w:u(pc.hardware.banks)
     w:u(pc.hardware.outputs)
     w:u(pc.bios and pc.bios.settings or 0)
@@ -418,6 +419,7 @@ function H.restore(bytes,pc,pool,loader,yield,checksum)
     for i=1,#Hardware.slots do
         assert(r:str(64)==(pc.box.parts[i] or ""),"Изменились комплектующие")
     end
+    assert(r:str(64)==(pc.box.parts.medium or ""),"Сменился носитель в приводе")
     local hw,active=activeHardware(r,pc)
     local settings=r:u(3)
     local count,previous=0,-1

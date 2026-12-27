@@ -4,7 +4,8 @@ return function(lab)
     local MiB=1024*1024
     local preset=assert(h.configure(parts,12*MiB))
     assert(preset.speed==100 and preset.ram==16*MiB and preset.hdd==262144 and preset.audio=="d2_fm")
-    assert(preset.fdd and not preset.disk and not parts[9] and preset.outputs==2 and preset.raster)
+    assert(#h.slots==8 and #h.factory==8 and h.slots[h.bay][1]=="bay")
+    assert(preset.fdd and not preset.disk and not parts.medium and preset.outputs==2 and preset.raster)
     assert(not h.change({},2,"d2_cpu50") and h.change({},7,"d2_hd32"))
     assert(not h.change(parts,1,nil) and h.change(parts,1,"d2_m1"))
     assert(not h.change(parts,3,"d2_m1") and h.change(parts,4,"d2_ram32"))
@@ -30,10 +31,21 @@ return function(lab)
     assert(h.configure(parts).ram==8*MiB and not h.configure(parts).audio)
     parts[2],parts[3],parts[4]="d2_cpu200","d2_ram32","d2_ram32"
     assert(h.configure(parts).ram==64*MiB and h.configure(parts).speed==200)
-    parts[9]="d2_disk"
+    assert(h.target(parts,"d2_fdd")==h.bay and h.target(parts,"d2_disk")==h.bay)
+    assert(h.accepts(parts,"d2_disk") and not h.fits(h.bay,"d2_disk"))
+    assert(not h.accepts(parts,"d2_hd32"))
+    parts.medium="d2_disk"
     assert(h.configure(parts).disk==2880)
-    parts[8]=false
+    assert(not h.change(parts,h.bay,nil) and not h.change(parts,h.bay,"d2_fdd"))
+    parts[h.bay]=false
     assert(not h.configure(parts))
+    parts.medium=false
+    assert(not h.configure(parts).fdd and not h.accepts(parts,"d2_disk"))
+    -- Модуль без привода занимает тот же отсек, но не создаёт устройство FDD.
+    h.parts.test_panel={"bay","Панель"}
+    parts[h.bay]="test_panel"
+    assert(h.fits(h.bay,"test_panel") and not h.accepts(parts,"d2_disk") and not h.configure(parts).fdd)
+    h.parts.test_panel=nil
     assert(preset.speed==100 and preset.audio=="d2_fm" and preset.ram==16*MiB)
     for _,speed in ipairs({50,100,200}) do
         for _,fps in ipairs({30,60,120}) do

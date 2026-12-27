@@ -106,6 +106,25 @@ return function(lab)
     _,map=panels.layout(nodes)
     assert(not map[keys.key].source)
     lab.record("DM 140","клавиатура спереди, колонки по кабелю, отдельный экран, конфликт и снятие")
+    nodes={}
+    local builtin=add("computer",0,0,0)
+    builtin.glass={}
+    keys=add("keyboard",0,0,1)
+    local mirror=add("desktop",-1,0,0)
+    sound=add("speakers",1,0,0)
+    groups,map,speakers=panels.layout(nodes)
+    assert(#groups==2 and map[builtin.key].source==builtin and map[builtin.key].output==0)
+    assert(map[mirror.key].source==builtin and speakers[builtin.key][1]==sound)
+    assert(panels.facing(map,0,0,1)==map[builtin.key])
+    other=add("computer",-2,0,0)
+    other.glass={}
+    groups,map=panels.layout(nodes)
+    assert(#groups==3 and map[mirror.key].source==false)
+    assert(map[builtin.key].source==builtin and map[other.key].source==other)
+    nodes[builtin.key]=nil
+    groups,map=panels.layout(nodes)
+    assert(#groups==2 and not map[builtin.key] and not map[keys.key].source and map[mirror.key].source==other)
+    lab.record("A14","встроенный экран, клавиатура и колонки, конфликт двух ПК на внешнем мониторе")
     lab.record("Периферия","D-Link, 64 комбинации направлений, соседство, развилка и конфликт")
     lab.record("Мониторы","стена 16×10, отверстие, разделение, поворот, два пути, конфликт ПК и разрыв кабеля")
 end
