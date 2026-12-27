@@ -97,14 +97,51 @@ return function(lab)
     fast.priority,slow.priority=true,true
     pool:setBackground("visible",true)
     pool:setBackground("other",true)
-    assert(pool:nextPriority()==fast and pool:nextPriority()==slow)
-    assert(pool:nextPriority(fast)==slow and pool:nextPriority(slow)==fast)
     assert(pool:tick(clock,1,98304)==98304 and fast.cpu.steps==65536 and slow.cpu.steps==32768)
     local now=0
     local function timer() return now end
+    assert(pool:tick(timer,1,98304,nil,nil,true)==0)
+    -- После работы сети из девяти единиц времени осталось шесть.
+    assert(pool:activeDeadline(3,9)==6 and pool:activeDeadline(3,9,fast,slow)==9)
+    assert(pool:activeDeadline(3,9,fast)==7)
+    local order={}
+    pool.backgroundFrame=function(_,pc,_,deadline)
+        assert(now<deadline)
+        order[#order+1]=pc
+        now=now+1
+    end
+    pool:priorityFrame(timer,1)
+    pool:priorityFrame(timer,2)
+    assert(#order==2 and order[1]==fast and order[2]==slow)
+    pool:priorityFrame(timer,8)
+    assert(#order==4 and order[3]==fast and order[4]==slow)
+    pool:priorityFrame(timer,8,nil,nil,fast)
+    assert(#order==5 and order[5]==slow)
+    -- Два готовых ПК уступили время. Открытый продолжает только с остатком
+    -- лимита команд, но не запускает ещё один кадр после показа.
+    local grants={}
+    local active={run=function(_,limit)
+        grants[#grants+1]=limit
+        if #grants==1 then now=6 end
+        return "budget",limit
+    end}
+    now=3
+    pool.backgroundFrame=function() now=now+1 end
+    local used,state=pool:activeFrame(active,32775,timer,9)
+    assert(used==32775 and state=="budget" and #grants==2 and grants[1]==32768 and grants[2]==7)
+    assert(now==8)
+    used,state=pool:activeFrame(active,100,timer,8)
+    assert(used==0 and state=="budget" and #grants==2 and now==8)
+    now=0
+    active.run=function() return "frame",1,"shown" end
+    local frame
+    used,state,frame=pool:activeFrame(active,100,timer,9)
+    assert(used==1 and state=="frame" and frame=="shown" and now==2)
+    pool.backgroundFrame=nil
+    now=0
     fast:startClock(timer)
     fast.wakeAt=10
-    assert(pool:nextPriority()==slow)
+    assert(pool:activeDeadline(0,1,slow)==1)
     local run=fast.run
     fast.run=function() error("Вход в VM до сигнала таймера") end
     fast.refreshScreen=true
@@ -120,8 +157,22 @@ return function(lab)
     assert(pool:tick(timer,1,98304)==32768 and fast.cpu.steps==131072)
     now=11
     assert(pool:tick(timer,1,98304)==98304 and fast.cpu.steps==196608)
+    -- Удаление текущего ПК из очереди не должно пропускать его соседа.
+    local third=pool:acquire("third")
+    third.priority=true
+    pool:setBackground("third",true)
+    pool.priorityCursor=0
+    fast.hardware={speed=100}
+    fast.run=function() return "fault",1,"memory" end
+    pool:priorityFrame(timer,12)
+    assert(not pool.entries.visible and pool.priorityCount==2)
+    pool.backgroundFrame=function(_,pc) assert(pc==slow) now=12 end
+    pool:priorityFrame(timer,12)
+    assert(now==12)
+    pool.backgroundFrame=nil
+    now=11
     pool:clear()
-    assert(pool.priorityCount==0 and not pool:nextPriority())
+    assert(pool.priorityCount==0 and pool:activeDeadline(0,1)==1)
     -- Активный клиент даёт соседям не более трети кадра даже через общий сервер
     local peer={nic={}}
     local server={nic={partner=function() return peer end}}

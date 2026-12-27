@@ -45,18 +45,32 @@ local function takeInput(pc)
     pc.mouseQueue=nil
 end
 
+-- D2_VALIDATE не запускает программу. Проверяем весь D2IR без генерации
+-- исполняемого кода и запоминаем только размер ОЗУ для тех же байтов.
+local function validated(pool,binary,ram)
+    if not pool.checked or pool.checkedBytes+#binary>maxImage or pool.checkedCount>=128 then
+        pool.checked,pool.checkedBytes,pool.checkedCount={},0,0
+    end
+    pool.checked[binary]=ram
+    pool.checkedBytes=pool.checkedBytes+#binary
+    pool.checkedCount=pool.checkedCount+1
+    return ram
+end
+
 local function load(pc,r)
     local sys=pc.system
+    local checked=not r.id and sys.pool.checked
+    if checked and checked[r.binary] then return checked[r.binary] end
     local image=sys.pool.images[r.binary]
     if not image then
-        r.next=r.next or sys.loader(r.binary,sys.cpu.image.mode)
+        r.next=r.next or sys.loader(r.binary,r.id and sys.cpu.image.mode or "ref")
         image=r.next()
         if not image then return end
     end
     local entry=image.funcs[image.entry]
     if entry.params~=0 or entry.result~="i" then return -9 end
+    if not r.id then return validated(sys.pool,r.binary,image.ram) end
     sys.pool.images[r.binary]=image
-    if not r.id then return image.ram end
     local free,world=pc.hardware.ram-sys.bytes,sys.pool.ram_limit-sys.pool.bytes
     if image.ram>free or image.ram>world then
         local localLimit=image.ram>free

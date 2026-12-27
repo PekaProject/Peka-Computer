@@ -38,9 +38,15 @@ local function read(store,key,length)
 end
 
 local function write(store,key,body)
-    local ok,result=pcall(store.write,key,body..checksum(body))
+    local data=body..checksum(body)
+    local ok,result,check=pcall(store.write,key,data)
     if not ok or type(result)~="number" then return -6 end
     if result~=0 then return result end
+    -- Потоковое хранилище отдаёт байты контрольного чтения вместе с суммой.
+    if check~=nil then
+        if check~=data then return -6,true end
+        return 0
+    end
     if read(store,key,#body)~=body then return -6,true end
     return 0
 end
@@ -190,6 +196,7 @@ function Disk:transfer(sector,count,data)
     local first=i
     local offset=(sector%Disk.limit)*Disk.sector
     local index,result,pos=self.index,"",1
+    local latest
     while left>0 do
         local n=math.min(left,pageSize-offset)
         local old=page(self,i)
@@ -198,6 +205,7 @@ function Disk:transfer(sector,count,data)
             result=result..old:sub(offset+1,offset+n)
         else
             local updated=old:sub(1,offset)..data:sub(pos,pos+n-1)..old:sub(offset+n+1)
+            latest=updated
             if updated~=old then
                 -- При третьей записи подряд обе старые копии ещё нужны индексам
                 local slot=0
@@ -219,7 +227,7 @@ function Disk:transfer(sector,count,data)
     if index~=self.index or self.generation==0 then
         local status=publish(self,index,self.generation+1,first,i-1)
         if status~=0 then return abort(self,index,first,i-1,status) end
-        self.last,self.data=nil,nil
+        self.last,self.data=i-1,latest
     end
     return true
 end

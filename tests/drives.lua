@@ -4,6 +4,7 @@ return function(lab)
         local files={}
         local backend={fresh=true,files=files}
         backend.read=function(k)
+            backend.reads=(backend.reads or 0)+1
             if backend.short==k and backend.left>0 then
                 backend.left=backend.left-1
                 return nil,-6
@@ -16,6 +17,7 @@ return function(lab)
             if backend.failed==k then s=s:sub(1,8) end
             files[k]=s
             backend.fresh=false
+            if backend.stream then return 0,s end
             return 0
         end
         return backend
@@ -103,6 +105,22 @@ return function(lab)
     assert(d:transfer(0,1,z) and d:transfer(32,1,z))
     assert(not gc.files.p1_1 and not gc.files.p1_2 and not gc.files.p1_3)
     lab.record("Сектора","границы, нули, квота, две страницы, обрыв записи и восстановление индекса")
+
+    -- Адаптер с контрольным чтением в том же потоке возвращает реальные байты.
+    -- Последняя изменённая страница доступна без повторного открытия файла.
+    local streams=store()
+    streams.stream=true
+    d=assert(Disk.open(streams,128))
+    assert(d:transfer(31,2,a..b) and d:transfer(32,1)==b and not streams.reads)
+    streams.failed="p2_2"
+    assert(select(2,d:transfer(31,2,b..a))==-6)
+    assert(not streams.files.p1_2 and d:transfer(31,2)==a..b)
+    streams.failed="h0"
+    assert(select(2,d:transfer(31,2,b..a))==-6 and d.uncertain)
+    d:close()
+    d=assert(Disk.open(streams,128))
+    assert(d.recovery and d:transfer(31,2)==a..b)
+    lab.record("Потоки","контроль страницы и индекса до публикации, откат при усечении")
 
     -- Стирание исходных данных должно пережить повторное открытие диска
     local factory=store()

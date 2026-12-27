@@ -75,6 +75,7 @@ function Pool:setBackground(id,enabled)
             if key==id then
                 table.remove(self.background,i)
                 if self.cursor>i then self.cursor=self.cursor-1 end
+                if self.priorityCursor>=i then self.priorityCursor=self.priorityCursor-1 end
                 break
             end
         end
@@ -127,21 +128,55 @@ function Pool:networkFrame(pc,clock,deadline,stopped,present)
     return first,second
 end
 
--- В кадре клиента свободный бюджет получает один готовый ПК по кругу
-function Pool:nextPriority(first,second)
-    if self.priorityCount==0 then return end
+-- После обслуживания сети открытый ПК получает две доли оставшегося
+-- времени, но не меньше трети. Сетевых партнёров повторно не учитываем.
+function Pool:activeDeadline(now,deadline,first,second)
+    local ready=0
+    for _,id in ipairs(self.background) do
+        local pc=self.entries[id]
+        if pc.priority and pc~=first and pc~=second and (not pc.wakeAt or pc:seconds()>=pc.wakeAt) then
+            ready=ready+1
+            if ready==4 then break end
+        end
+    end
+    return deadline-(deadline-now)*ready/(ready+2)
+end
+
+-- Если ПК заснул или выдал кадр раньше срока, остаток достаётся следующему.
+-- Один обход, один общий срок, продолжение с того места, где остановились.
+function Pool:priorityFrame(clock,deadline,stopped,present,first,second)
     local q=self.background
     for _=1,#q do
+        if self.priorityCount==0 or clock()>=deadline then return end
         self.priorityCursor=self.priorityCursor%#q+1
         local id=q[self.priorityCursor]
         local pc=self.entries[id]
-        if pc~=first and pc~=second and pc.priority and (not pc.wakeAt or pc:seconds()>=pc.wakeAt) then return pc,id end
+        if pc.priority and pc~=first and pc~=second then
+            self:backgroundFrame(pc,clock,deadline,stopped,present)
+            if not pc.queued then return end
+        end
     end
+end
+
+-- Сначала обслуживаем открытый экран. Если фон ушёл в ожидание, остаток
+-- можно вернуть той же программе в пределах её исходного лимита команд.
+function Pool:activeFrame(pc,credit,clock,deadline,stopped,present,first,second)
+    local now=clock()
+    if now>=deadline then return 0,"budget" end
+    local untilActive=self:activeDeadline(now,deadline,first,second)
+    local used,state,value=Pool.runFrame(pc,credit,untilActive,clock)
+    self:priorityFrame(clock,deadline,stopped,present,first,second)
+    if state=="budget" and used<credit and clock()<deadline then
+        local extra
+        extra,state,value=Pool.runFrame(pc,credit-used,deadline,clock)
+        used=used+extra
+    end
+    return used,state,value
 end
 
 -- Первый круг получает каждый готовый ПК. Остаток общего бюджета разрешаем
 -- потратить у видимых экранов до следующего кадра, максимум восемь кругов
-function Pool:tick(clock,seconds,limit,stopped,present)
+function Pool:tick(clock,seconds,limit,stopped,present,separatePriority)
     local queue=self.background
     if #queue==0 then return 0 end
     local start=clock()
@@ -154,8 +189,8 @@ function Pool:tick(clock,seconds,limit,stopped,present)
             if self.cursor>#queue then self.cursor=1 end
             local id=queue[self.cursor]
             local pc=self.entries[id]
-            -- Если отрисовка остановилась, через 100 мс снова работают обычные тики
-            local ready=(round==1 or pc.extra) and (not pc.fastUntil or start>=pc.fastUntil)
+            local ready=not (separatePriority and pc.priority) and (round==1 or pc.extra)
+                and (not pc.fastUntil or start>=pc.fastUntil)
             if ready and pc.wakeAt then
                 local elapsed=pc.clock==clock and pc.elapsed+start-pc.since or pc:seconds()
                 ready=elapsed>=pc.wakeAt
@@ -211,6 +246,7 @@ end
 
 function Pool:clear()
     for id in pairs(self.entries) do self:remove(id) end
+    self.checked,self.checkedBytes,self.checkedCount=nil,0,0
 end
 
 return Pool
