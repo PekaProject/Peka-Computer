@@ -789,6 +789,7 @@ def main(argv=None):
         "compiler",
         "bench",
         "background",
+        "multiplayer",
         "bios",
         "kernel",
         "d2fs",
@@ -797,6 +798,8 @@ def main(argv=None):
         "d2cc",
     }:
         parser.error("Неизвестный набор тестов")
+    if "multiplayer" in args.suites.split(",") and args.action != "headless":
+        parser.error("Для multiplayer нужен VoxelCore в режиме headless")
     if args.timeout <= 0 or not 1 <= args.seed <= 1000000:
         parser.error("Проверьте время ожидания и номер серии")
     if args.scene != "boot" and not args.firmware:
