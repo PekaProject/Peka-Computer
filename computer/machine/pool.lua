@@ -43,17 +43,39 @@ function Pool:boot(pc,image,device)
     return 0
 end
 
-function Pool:acquire(id)
+function Pool:acquire(id,provider)
     assert(type(id)=="string" and #id>0,"Нужен идентификатор ПК")
     if self.entries[id] then return self.entries[id] end
     if self.count>=self.count_limit then return nil,"Лимит ПК" end
-    if self.bytes+self.image.ram>self.ram_limit then return nil,"Лимит ОЗУ мира" end
-    local pc=Computer.new(self.image,nil,self.font,self.proof,self.version)
+    local bytes=provider and provider.ram or self.image.ram
+    if self.bytes+bytes>self.ram_limit then return nil,"Лимит ОЗУ мира" end
+    local pc
+    if provider then
+        pc=provider.open()
+        assert(pc.executor and pc.executor.ram==bytes,"Неверный исполнитель")
+    else
+        pc=Computer.new(self.image,nil,self.font,self.proof,self.version)
+    end
     pc.pool=self
     self.entries[id]=pc
     self.count=self.count+1
-    self.bytes=self.bytes+pc.cpu.size
+    self.bytes=self.bytes+bytes
     return pc
+end
+
+-- Внешние процессы работают независимо от бюджета Lua потока мира.
+-- Опрашиваем и при паузе, чтобы принять уже выданный квант или ошибку.
+function Pool:poll(now,stopped)
+    for id,pc in pairs(self.entries) do
+        local ex=pc.executor
+        if ex then
+            local ok,state,reason=pcall(ex.poll,ex,now,pc.queued)
+            if not ok or state then
+                self:remove(id)
+                if stopped then stopped(id,pc,ok and state or "host",ok and reason or state) end
+            end
+        end
+    end
 end
 
 -- В очереди только машины, которым разрешена работа при закрытом экране
@@ -134,7 +156,8 @@ function Pool:nextPriority(first,second)
         self.priorityCursor=self.priorityCursor%#q+1
         local id=q[self.priorityCursor]
         local pc=self.entries[id]
-        if pc~=first and pc~=second and pc.priority and (not pc.wakeAt or pc:seconds()>=pc.wakeAt) then return pc,id end
+        if not pc.executor and pc~=first and pc~=second and pc.priority and
+           (not pc.wakeAt or pc:seconds()>=pc.wakeAt) then return pc,id end
     end
 end
 
@@ -154,7 +177,7 @@ function Pool:tick(clock,seconds,limit,stopped,present)
             local id=queue[self.cursor]
             local pc=self.entries[id]
             -- Если отрисовка остановилась, через 100 мс снова работают обычные тики
-            local ready=(round==1 or pc.extra) and (not pc.fastUntil or start>=pc.fastUntil)
+            local ready=not pc.executor and (round==1 or pc.extra) and (not pc.fastUntil or start>=pc.fastUntil)
             if ready and pc.wakeAt then
                 local elapsed=pc.clock==clock and pc.elapsed+start-pc.since or pc:seconds()
                 ready=elapsed>=pc.wakeAt
@@ -194,7 +217,7 @@ end
 -- Остановившийся ПК может остаться в корпусе. Возвращаем его квоту сразу
 function Pool:release(pc)
     if pc.queued then self:setBackground(pc.queueId,false) end
-    self.bytes=self.bytes-(pc.system and pc.system.bytes or pc.cpu.size)
+    self.bytes=self.bytes-(pc.executor and pc.executor.ram or pc.system and pc.system.bytes or pc.cpu.size)
     pc.pool=nil
 end
 

@@ -350,6 +350,19 @@ function H.canSave(pc)
     return not pc.stalled and (not pc.bus.source or pc.bus:bootDevice()>0) and not H.diskError(pc)
 end
 
+-- Ресурсы являются неизменяемыми строками. Повторный снимок может
+-- использовать уже вычисленную сумму, пока содержимое слота то же.
+function H.resourceSum(pc,id,yield)
+    local data=pc.resources[id]
+    if not pc.resourceSums then return Archive.sum(data,nil,yield) end
+    local cached=pc.resourceSums[id]
+    if not cached or cached.data~=data then
+        cached={data=data,sum=Archive.sum(data,nil,yield)}
+        pc.resourceSums[id]=cached
+    end
+    return cached.sum
+end
+
 function H.save(pc,pool,checksum)
     assert(H.canSave(pc),"Нельзя возобновить работу ПК")
     -- Кадр нужен целиком. Запись USB продолжится только в текущем сеансе
@@ -370,7 +383,7 @@ function H.save(pc,pool,checksum)
     for _,id in ipairs(ids) do
         w:u(id)
         w:u(#pc.resources[id])
-        w:u(Archive.sum(pc.resources[id]))
+        w:u(H.resourceSum(pc,id))
     end
     saveBus(w,pc)
     w:d(pc:seconds())
@@ -426,7 +439,7 @@ function H.restore(bytes,pc,pool,loader,yield,checksum)
     for _=1,count do
         local id=r:u(65535)
         local data=pc.resources[id]
-        assert(id>previous and data and r:u()==#data and r:u()==Archive.sum(data,nil,yield),"Изменились ресурсы")
+        assert(id>previous and data and r:u()==#data and r:u()==H.resourceSum(pc,id,yield),"Изменились ресурсы")
         previous=id
     end
     local bus=readBus(r,active)

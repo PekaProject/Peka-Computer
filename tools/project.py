@@ -21,7 +21,7 @@ from paths import BUILD, DEMO, ROOT
 from screen import FRAME_HASHES, check_frames, write_png
 
 MOD = BUILD / "content" / "peka"
-SUITES = "test,isa,float,devices,hardware,drives,peripherals,processes,graphics,raster,fixed,panels,lan,hibernate,limits,fuzz,boot"
+SUITES = "test,isa,float,devices,hardware,replication,drives,peripherals,processes,graphics,raster,fixed,panels,lan,hibernate,limits,fuzz,boot"
 
 
 def build(boot=None, label=None):
@@ -209,15 +209,12 @@ def run(cmd, cwd, env, log, timeout):
                 and s.endswith("Cocoa: Regular windows do not have icons on macOS")
             ):
                 continue
-            # Только системный recv внутри явного закрытия сокета в тесте 0.33.1
-            if (
-                closing
-                and env.get("D2_NET")
-                and re.search(
-                    r"\bsockets\] (recv\(\.\.\.\)|udp connection \d+ recv) error \[errno=9\]: Bad file descriptor$",
-                    s,
-                )
-            ):
+        # При явном закрытии VoxelCore 0.33.1 прерывает блокирующий recv.
+        if closing and env.get("D2_NET"):
+            recv = r"\bsockets\] (recv\(\.\.\.\)|udp connection \d+ recv) error "
+            if sys.platform == "darwin" and re.search(recv + r"\[errno=9\]: Bad file descriptor$", s):
+                continue
+            if sys.platform == "win32" and re.search(recv + r"\[WSA error=10004\]:", s):
                 continue
         errors.append(s)
     # При закрытии окна движок завершает Lua до возврата из sleep_until.
@@ -765,6 +762,7 @@ def main(argv=None):
         "compiler",
         "bench",
         "background",
+        "multiplayer",
         "bios",
         "kernel",
         "d2fs",
@@ -773,6 +771,8 @@ def main(argv=None):
         "d2cc",
     }:
         parser.error("Неизвестный набор тестов")
+    if "multiplayer" in args.suites.split(",") and args.action != "headless":
+        parser.error("Для multiplayer нужен VoxelCore в режиме headless")
     if args.timeout <= 0 or not 1 <= args.seed <= 1000000:
         parser.error("Проверьте время ожидания и номер серии")
     if args.scene != "boot" and not args.firmware:

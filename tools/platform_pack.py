@@ -53,7 +53,8 @@ def computer():
     files = runtime()
     files.update(select("computer/VERSION", "computer/machine/*.lua", "computer/sdk/**/*.h",
                         "computer/firmware/*.c", "computer/firmware/*.h", "computer/fonts/unifont.bitmap",
-                        "computer/licenses/*.txt", "platforms/standalone/*.lua", "examples/kernel/*.c", "examples/kernel/*.h",
+                        "computer/licenses/*.txt", "platforms/standalone/*.lua", "platforms/standalone/workers.py",
+                        "examples/kernel/*.c", "examples/kernel/*.h",
                         "core/sdk/d2_vm.h", "core/README.md"))
     files["build/kernel.img"] = firmware.KERNEL
     files["build/programs/bios.d2"] = firmware.BIOS

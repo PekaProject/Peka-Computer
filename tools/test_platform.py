@@ -117,6 +117,13 @@ def verify(tmp, clean):
         return process.stdout.replace(b"\r\n", b"\n").decode("utf-8")
 
     assert "12 * 12 = 144" in lua(run / "examples/d2/quickstart.lua")
+    subprocess.run(
+        [sys.executable, "-EsB", "-X", "utf8", ROOT / "tools/test_workers.py", pc],
+        cwd=tmp,
+        env=env,
+        check=True,
+        timeout=30,
+    )
     native = NATIVE_BUILD
     if clean:
         native = src / "build/compiler"
