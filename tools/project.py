@@ -209,14 +209,15 @@ def run(cmd, cwd, env, log, timeout):
                 and s.endswith("Cocoa: Regular windows do not have icons on macOS")
             ):
                 continue
-            # Только системный recv внутри явного закрытия сокета в тесте 0.33.1
-            if (
-                closing
-                and env.get("D2_NET")
-                and re.search(
-                    r"\bsockets\] (recv\(\.\.\.\)|udp connection \d+ recv) error \[errno=9\]: Bad file descriptor$",
-                    s,
-                )
+        # VoxelCore 0.33.1 прерывает блокирующий recv при явном закрытии
+        # тестового сокета. За пределами этих меток ошибка остаётся фатальной.
+        if closing and env.get("D2_NET") and s.startswith("[E]"):
+            cancelled = {
+                "darwin": r"\[errno=9\]: Bad file descriptor$",
+                "win32": r"\[WSA error=10004\]:",
+            }.get(sys.platform)
+            if cancelled and re.search(
+                r"\bsockets\] (recv\(\.\.\.\)|udp connection \d+ recv) error " + cancelled, s
             ):
                 continue
         errors.append(s)
