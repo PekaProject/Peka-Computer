@@ -356,7 +356,7 @@ function H.save(pc,pool,checksum)
     while pc.rasterJob do pc:stepRaster() end
     local w=Archive.writer()
     w:raw(magic)
-    w:str(tostring(pc.box.inv))
+    w:str(tostring(pc.box.serial or pc.box.inv))
     w:str(assert(pool.image.binary,"Нужна двоичная прошивка"))
     w:bool(pc.bios or pc.system)
     for i=1,#Hardware.slots do w:str(pc.box.parts[i] or "") end
@@ -413,7 +413,7 @@ end
 function H.restore(bytes,pc,pool,loader,yield,checksum)
     local r=Archive.reader(bytes,yield,checksum)
     assert(r:raw(#magic)==magic,"Другая версия снимка")
-    assert(r:str(32)==tostring(pc.box.inv),"Корпус заменён")
+    assert(r:str(32)==tostring(pc.box.serial or pc.box.inv),"Корпус заменён")
     assert(r:str(limits.file)==pool.image.binary,"Изменилась прошивка")
     assert(r:bool()==(pc.bios~=nil),"Другой режим запуска")
     for i=1,#Hardware.slots do
