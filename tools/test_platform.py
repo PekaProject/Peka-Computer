@@ -15,10 +15,10 @@ from paths import BUILD, ROOT
 from toolchain import NATIVE_BUILD, build_native, configure, install_sdk
 
 
-def extract(archive, dest, excluded):
+def extract(archive, dest, excluded, allowed=()):
     with zipfile.ZipFile(archive) as source:
         for name in source.namelist():
-            if name.startswith(excluded):
+            if name.startswith(excluded) and not name.startswith(allowed):
                 raise ValueError(f"{archive.name} содержит чужой компонент {name}")
         source.extractall(dest)
     return dest
@@ -90,7 +90,8 @@ def verify(tmp, clean):
     pc = extract(
         standalone,
         tmp / "Peka Computer",
-        ("system/", "platforms/voxelcore/", "core/compiler/", "core/lua/"),
+        ("system/", "platforms/", "core/compiler/", "core/lua/"),
+        allowed=("platforms/standalone/",),
     )
     os_disk = extract(
         system, tmp / "PekOS", ("core/", "platforms/", "computer/", "system/")
