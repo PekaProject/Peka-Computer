@@ -59,7 +59,7 @@ luajit examples/d2/host.lua build/script.d2
 
 ## Компьютер в другом движке
 
-Для загрузки программы с диска понадобится [Peka Computer](../computer/README.md). Мод VoxelCore и консольный пример используют один [модуль платы M1](../computer/machine/platform.lua). В свой движок нужно подключить часы, накопители и ввод-вывод. Два примера подключения есть в [моде](../platforms/voxelcore/peka/modules/platform.lua) и [консоли](../platforms/standalone/peka.lua).
+Для загрузки программы с диска понадобится [Peka Computer](../computer/README.md). В свой движок нужно подключить часы, накопители и ввод-вывод. Один [модуль платы M1](../computer/machine/platform.lua) работает в [консоли](../platforms/standalone/peka.lua), [VoxelCore](../platforms/voxelcore/peka/modules/platform.lua) и [Minecraft](../platforms/minecraft/src/main/resources/peka/start.lua).
 
 Для одной машины вызовите `platform.boot(parts, devices)`. Для нескольких используйте `platform.connect`. В цикле игры передавайте бюджет команд через `pc:run`. С диска можно загрузить [PekOS](../system/README.md) или [своё ядро](KERNEL.md).
 
@@ -78,6 +78,9 @@ luajit examples/d2/host.lua build/script.d2
 | Консоль | `task standalone:play` | Загрузка PekOS |
 | VoxelCore | `task voxelcore:build` | Сборка мода |
 | VoxelCore | `task voxelcore:dev` | Постоянный мир с DEV и SRC |
+| [Minecraft](MINECRAFT.md) | `task minecraft:dev` | Клиент с отдельным постоянным профилем |
+| Minecraft | `task minecraft:build` | Сборка JAR для NeoForge |
+| Minecraft | `task minecraft:test` | Проверка D2 из JAR без запуска игры |
 | Выпуск | `task help:release` | Команды для [подготовки выпуска](RELEASES.md) |
 
 Для общей настройки `task doctor` ищет CMake, Clang и LuaJIT, а `task setup` дополнительно собирает d2cc. Команда `task build` собирает PekOS, Dev и мод. Для проверки импортов и тестов LuaJIT выполните `task test`. Команда `task clean` удаляет сборку компилятора и собранные паки в `build/`. Она сохраняет образы дисков, профили и архивы в `dist/`.
