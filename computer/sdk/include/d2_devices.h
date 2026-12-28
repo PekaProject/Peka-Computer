@@ -26,7 +26,7 @@ typedef struct {
     d2_u32 size, version, handle, op, generation, sector, count, buffer;
 } d2_disk_request;
 
-enum { D2_CAP_CRYPTO=1, D2_CAP_FONT=2 };
+enum { D2_CAP_CRYPTO=1, D2_CAP_FONT=2, D2_CAP_MANUAL=4 };
 typedef struct {
     d2_u32 size, version, handle, machine, d2ir, kind, caps, value;
     char model[32];
@@ -34,6 +34,18 @@ typedef struct {
 
 static inline int d2_machine_version(void) { return d2_sys(D2_MACHINE_INFO,-1); }
 static inline int d2_machine_caps(void) { return d2_sys(D2_MACHINE_INFO,-2); }
+
+typedef struct {
+    d2_u32 size, version, offset;
+    char data[64];
+} d2_manual_page;
+
+static inline int d2_manual_read(unsigned offset,d2_manual_page *page) {
+    page->size=sizeof(*page);
+    page->version=1;
+    page->offset=offset;
+    return d2_sys(D2_MACHINE_INFO,(int)(__UINTPTR_TYPE__)page);
+}
 
 static inline int d2_describe(unsigned handle,d2_info *info) {
     info->size=sizeof(*info);

@@ -13,6 +13,8 @@ local function new(host)
     local vm=Runtime.new(host.memory)
     local font=Font.new(host.font)
     local proof=Crypto.new(host.crypto)
+    local manual=host.manual
+    if type(manual)~="string" or #manual==0 or #manual>16384 then manual=nil end
     local a,b,c=host.version:match("^(%d+)%.(%d+)%.(%d+)%s*$")
     assert(a and tonumber(a)<1000 and tonumber(b)<1000 and tonumber(c)<1000,"Версия Peka Computer")
     local version=a*1000000+b*1000+tonumber(c)
@@ -34,6 +36,7 @@ local function new(host)
         if devices.sound then pc.sound=devices.sound end
         if devices.clock then pc:startClock(devices.clock) end
         pc.bus=Bus.new(pc,config,devices.hdd,devices.floppy,devices.usb)
+        pc.bus.manual=manual
         if not devices.direct then
             pc.bios={pool=pool,loader=vm.loader,settings=devices.settings or 0,save=devices.save}
         end

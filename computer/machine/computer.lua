@@ -204,7 +204,9 @@ function Computer:service(stop,remaining)
         return "switch",cost
     elseif port==43 then
         if arg==-1 then cpu:resume(self.version)
-        elseif arg==-2 then cpu:resume((self.proof and 1 or 0)+(self.font.source and 2 or 0))
+        elseif arg==-2 then
+            cpu:resume((self.proof and 1 or 0)+(self.font.source and 2 or 0)
+                +(self.bus and self.bus.manual and 4 or 0))
         elseif self.bus then cpu:resume(self.bus:describe(cpu,arg,self.version))
         else cpu:resume(-1) end
     elseif port==38 then

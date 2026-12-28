@@ -144,7 +144,16 @@ end
 function Bus:describe(cpu,addr,version)
     if not bounded(addr,0,cpu.size-64) then return -2 end
     local s=cpu:read(addr,12)
-    if word(s,1)~=64 or word(s,5)~=1 then return -2 end
+    if word(s,5)~=1 then return -2 end
+    if word(s,1)==76 then
+        if not self.manual then return -1 end
+        local offset=word(s,9)
+        if addr>cpu.size-76 or not bounded(offset,0,#self.manual) then return -2 end
+        local data=self.manual:sub(offset+1,offset+64)
+        if #data>0 then cpu:write(addr+12,data) end
+        return #data
+    end
+    if word(s,1)~=64 then return -2 end
     local handle=word(s,9)
     local device=self.handles[handle]
     if handle~=0 and not device then return -4 end

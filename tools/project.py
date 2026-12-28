@@ -32,6 +32,7 @@ def build(boot=None, label=None):
         import system
 
         system.build(system.guest_compiler())
+        system.check_book(ROOT / "system/os/apps/guide/book.txt", ROOT / "platforms/voxelcore/peka/manual.txt")
         boot = system.IMAGE
         label = "PekOS " + system.version()
     else:
