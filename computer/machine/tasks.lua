@@ -61,12 +61,8 @@ local function load(pc,r)
     local sys=pc.system
     local checked=not r.id and sys.pool.checked
     if checked and checked[r.binary] then return checked[r.binary] end
-    local image=sys.pool.images[r.binary]
-    if not image then
-        r.next=r.next or sys.loader(r.binary,r.id and sys.cpu.image.mode or "ref")
-        image=r.next()
-        if not image then return end
-    end
+    local image=sys.pool:loadImage(r,sys.loader,r.id and sys.cpu.image.mode)
+    if not image then return end
     local entry=image.funcs[image.entry]
     if entry.params~=0 or entry.result~="i" then return -9 end
     if not r.id then return validated(sys.pool,r.binary,image.ram) end

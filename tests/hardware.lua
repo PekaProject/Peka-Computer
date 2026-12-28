@@ -162,17 +162,63 @@ return function(lab)
     third.priority=true
     pool:setBackground("third",true)
     pool.priorityCursor=0
-    fast.hardware={speed=100}
+    for _,pc in ipairs({fast,slow,third}) do pc.hardware={speed=100} end
     fast.run=function() return "fault",1,"memory" end
+    slow.run=function() now=12 return "frame",1 end
+    third.run=function() now=13 return "frame",1 end
     pool:priorityFrame(timer,12)
-    assert(not pool.entries.visible and pool.priorityCount==2)
-    pool.backgroundFrame=function(_,pc) assert(pc==slow) now=12 end
-    pool:priorityFrame(timer,12)
-    assert(now==12)
-    pool.backgroundFrame=nil
+    assert(not pool.entries.visible and pool.priorityCount==2 and now==12)
+    pool:priorityFrame(timer,13)
+    assert(now==13)
     now=11
     pool:clear()
     assert(pool.priorityCount==0 and pool:activeDeadline(0,1)==1)
+    -- Два занятых ПК оставляют время для ввода на третьем и дорабатывают остаток
+    do
+        now=0
+        local grants=0
+        for i=1,2 do
+            local id="busy"..i
+            local busy=pool:acquire(id)
+            busy.priority=true
+            busy.fastGrant=function() grants=grants+1 return 4*32768 end
+            busy.run=function(_,limit) now=now+1 return "budget",limit end
+            pool:setBackground(id,true)
+        end
+        local reader=pool:acquire("reader",image({{"sys",1,30,1},{"ret",1}}))
+        reader.hardware={speed=100}
+        reader.viewed,reader.textMode=true,true
+        reader:input("x")
+        pool:setBackground("reader",true)
+        assert(pool:tick(timer,1,98304,nil,nil,true)==0 and reader.cpu.steps==0)
+        pool:setBackground("reader",false)
+        reader.priority,reader.viewed=true,nil
+        pool:setBackground("reader",true)
+        local response
+        pool:priorityFrame(timer,9,function(id,pc,state,value)
+            assert(id=="reader" and pc==reader and state=="halt" and value==string.byte("x"))
+            response=now
+        end)
+        assert(response==6 and now==8 and grants==2)
+        local a,b=pool.entries.busy1,pool.entries.busy2
+        assert(a.fastUsed==4*32768 and b.fastUsed==4*32768)
+        assert(pool.runFrame(a,32768,now,timer)==0 and now==8)
+        -- Два клиента используют один сервер LAN. Он получает только одну квоту
+        local host=pool:acquire("host")
+        host.fastGrant=a.fastGrant
+        host.run=function(pc)
+            assert(pc.serving)
+            return "frame",1
+        end
+        pool:setBackground("host",true)
+        a.nic={partner=function() return host end}
+        b.nic=a.nic
+        pool:serverFrame(timer,17)
+        assert(host.fastUsed==1 and not host.serving and grants==5)
+        a.nic,b.nic=nil,nil
+        pool:clear()
+        now=11
+    end
     -- Активный клиент даёт соседям не более трети кадра даже через общий сервер
     local peer={nic={}}
     local server={nic={partner=function() return peer end}}

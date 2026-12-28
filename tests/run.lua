@@ -1,9 +1,15 @@
 local function main()
     local game=app~=nil
     local lab
-    if os.getenv("D2_LARGE_JIT")=="yes" then
+    local suites=os.getenv("D2_SUITES") or "test,limits,fuzz"
+    local setting=os.getenv("D2_LARGE_JIT")
+    local profile="stock"
+    if setting=="yes" then
         if game then assert(loadstring(file.read("script:jit_profile.lua"),"@tests/jit_profile.lua"))()
         else require("tests.jit_profile") end
+        profile="large"
+    elseif not game and suites=="bench" and setting~="no" then
+        profile=require("platforms.standalone.host").configureD2()
     end
     if game then
         app.config_packs({"base","peka"})
@@ -36,7 +42,7 @@ local function main()
             file.write_bytes("export:"..name,Bytearray(data))
         end
     else
-        print("D2_ENV","LuaJIT",jit.version,jit.arch)
+        print("D2_ENV","Standalone",jit.version,jit.arch,profile)
         lab=require("platforms.standalone.peka")
         lab.screen=require("machine.console")
         lab.hardware=require("machine.hardware")
@@ -76,7 +82,6 @@ local function main()
     lab.game=game
     lab.round=tonumber(os.getenv("D2_ROUND")) or 1
     function lab.record(...) print("D2_OK",...) end
-    local suites=os.getenv("D2_SUITES") or "test,limits,fuzz"
     for suite in suites:gmatch("[%w_/]+") do lab.load(suite)(lab) end
 end
 

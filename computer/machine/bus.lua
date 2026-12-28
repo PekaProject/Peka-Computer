@@ -93,7 +93,7 @@ function Bus.new(pc,config,hdd,floppy,ports)
     if config.lan then add(bus,12,7,32700) end
     if ports then
         bus.usb,bus.changes={},{}
-        for i=1,2 do
+        for i=1,ports.count or 2 do
             local d=add(bus,14,0,i)
             bus.usb[i],d.port=d,i
             USB.plug(bus,i,ports[i],true)

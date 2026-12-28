@@ -20,6 +20,8 @@ luajit platforms/standalone/console.lua hdd.img --shift "ver" "dir"
 
 Отдельный файл D2IR можно запустить в обход BIOS командой `luajit platforms/standalone/run.lua program.d2`.
 
+На Mac с Apple Silicon `run.lua` отводит под машинный код LuaJIT одну область в 2 МиБ. Свои параметры можно передать через `luajit -O...`. Загрузка с диска через `console.lua` и подключение Peka Computer как библиотеки сохраняют настройки хоста.
+
 ## Встроить в другой движок
 
 Включите пути `core/?.lua` и `computer/?.lua` в `package.path`. В `platforms/standalone/peka.lua` есть рабочий пример. Создайте окружение один раз через `require("machine.platform").new(host)`. Передайте адаптер `memory` и строку `version` из `computer/VERSION`. Для запуска с BIOS нужна функция `firmware()`, которая возвращает содержимое `build/programs/bios.d2`.

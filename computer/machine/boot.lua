@@ -24,16 +24,11 @@ local function advance(pc,r)
         return
     end
 
-    -- Один вызов пошагового загрузчика. Ключ кэша - все байты, включая данные
     local pool=bios.pool
-    local image=pool.images[r.binary]
-    if not image then
-        r.load=r.load or bios.loader(r.binary,pc.cpu.image.mode)
-        image=r.load()
-        if not image then return end
-        if image.funcs[image.entry].params~=0 then return -9 end
-        pool.images[r.binary]=image
-    end
+    local image=pool:loadImage(r,bios.loader,pc.cpu.image.mode)
+    if not image then return end
+    if image.funcs[image.entry].params~=0 then return -9 end
+    pool.images[r.binary]=image
     return pool:boot(pc,image,d)
 end
 

@@ -10,6 +10,10 @@ from statistics import median
 from project import BUILD, DEMO, ROOT, tests
 
 
+def p95(values):
+    return sorted(values)[(95 * len(values) - 1) // 100]
+
+
 def run(args):
     frame = BUILD / "bench-frame.bin"
     frame.unlink(missing_ok=True)
@@ -21,12 +25,17 @@ def run(args):
             environment = line.split("\t")[1:]
         if line.startswith("D2_TIMES\t"):
             _, mode, prep, steps, *frames = line.split("\t")
-            if len(frames) != args.samples:
+            if len(frames) != 10 + args.samples:
                 raise SystemExit("Потеряны исходные замеры")
-            samples = list(map(float, frames))
-            result[mode] = {"prepare_ms": float(prep), "steps": int(steps), "ms": samples,
-                            "median_ms": median(samples),
-                            "p95_ms": sorted(samples)[(95 * len(samples) - 1) // 100]}
+            warmup = list(map(float, frames[:10]))
+            samples = list(map(float, frames[10:]))
+            result[mode] = {"prepare_ms": float(prep), "steps": int(steps), "warmup_ms": warmup,
+                            "ms": samples, "median_ms": median(samples), "p95_ms": p95(samples)}
+        if line.startswith("D2_JIT\t"):
+            _, mode, flushes, failures = line.split("\t")
+            result[mode].update(flushes=int(flushes), mcode_failures=int(failures))
+    if args.trace_jit and any("flushes" not in row for row in result.values()):
+        raise SystemExit("Нет счётчиков LuaJIT")
     if set(result) != {"ref", "auto"} or result["ref"]["steps"] != result["auto"]["steps"]:
         raise SystemExit("Исполнители выполнили разную работу")
     pixels = frame.read_bytes()
@@ -37,14 +46,26 @@ def run(args):
 
 def summarize(data):
     summary = {}
+    print(f"{data['image']}   серий {len(data['runs'])}, кадров после прогрева в каждой {data['samples']}")
     for mode in ("auto", "ref"):
-        summary[mode] = {field: median(row[mode][field] for row in data["runs"])
-                         for field in ("median_ms", "p95_ms", "prepare_ms")}
+        runs = [row[mode] for row in data["runs"]]
+        medians = [row["median_ms"] for row in runs]
+        frames = [ms for row in runs for ms in row["ms"]]
+        row = summary[mode] = {
+            "prepare_ms": median(r["prepare_ms"] for r in runs),
+            "first_ms": median(r["warmup_ms"][0] for r in runs),
+            "median_ms": median(frames), "p95_ms": p95(frames),
+            "min_median_ms": min(medians), "max_median_ms": max(medians),
+            "worst_p95_ms": max(r["p95_ms"] for r in runs),
+        }
+        print(f"{mode}   первый кадр {row['first_ms']:.3f} мс   медиана {row['median_ms']:.3f} мс"
+              f"   p95 {row['p95_ms']:.3f} мс   медианы серий {min(medians):.3f} - {max(medians):.3f} мс")
+        if "flushes" in runs[0]:
+            row.update(flushes=sum(r["flushes"] for r in runs),
+                       mcode_failures=sum(r["mcode_failures"] for r in runs))
+            print(f"{mode}   сбросов трасс {row['flushes']}   ошибок выделения кода {row['mcode_failures']}")
     fold = summary["ref"]["median_ms"] / summary["auto"]["median_ms"]
-    data.update(medians=summary, speedup=fold)
-    print(f"Медианы {len(data['runs'])} серий для {data['image']}")
-    for mode, row in summary.items():
-        print(f"{mode}   кадр {row['median_ms']:.3f} мс   p95 {row['p95_ms']:.3f} мс")
+    data.update(summary=summary, speedup=fold)
     print(f"Ускорение относительно ref в {fold:.2f} раза")
 
 
@@ -57,13 +78,18 @@ def main():
     parser.add_argument("--compare", type=Path, help="Базовый образ для парного сравнения")
     parser.add_argument("--output", type=Path, help="Путь к отчёту JSON")
     parser.add_argument("--standalone", action="store_true")
+    parser.add_argument("--stock-jit", action="store_true", help="Оставить исходные параметры LuaJIT")
+    parser.add_argument("--trace-jit", action="store_true", help="Считать сбросы трасс в отдельном LuaJIT")
     parser.add_argument("--timeout", type=int, default=90)
     args = parser.parse_args()
     if not (1 <= args.rounds <= 50 and 10 <= args.samples <= 1000 and args.timeout > 0):
         parser.error("Нужно 1-50 запусков, 10-1000 кадров и положительное время ожидания")
+    if (args.stock_jit or args.trace_jit) and not args.standalone:
+        parser.error("--stock-jit и --trace-jit доступны только с --standalone")
     args.action = "test" if args.standalone else "headless"
     args.suites = "bench"
-    os.environ["D2_SAMPLES"] = str(args.samples)
+    args.settings = {"D2_SAMPLES": str(args.samples), "D2_LARGE_JIT": "no" if args.stock_jit else "",
+                     "D2_TRACE_JIT": "yes" if args.trace_jit else "no"}
     BUILD.mkdir(exist_ok=True)
     images = [args.firmware] + ([args.compare] if args.compare else [])
     reports = []
@@ -87,6 +113,8 @@ def main():
                 raise SystemExit("Различаются среда запуска или последний кадр")
             expected = env, checksum
             report = reports[i]
+            if report["runs"] and report["runs"][0]["auto"]["steps"] != result["auto"]["steps"]:
+                raise SystemExit("Между сериями изменилось число команд")
             report.update(environment=env, frame_sha256=checksum)
             report["runs"].append(result)
     for report in reports:
@@ -96,7 +124,7 @@ def main():
         data["baseline"] = reports[1]
         data["baseline_over_current"] = {}
         for mode in ("auto", "ref"):
-            ratio = reports[1]["medians"][mode]["median_ms"] / data["medians"][mode]["median_ms"]
+            ratio = reports[1]["summary"][mode]["median_ms"] / data["summary"][mode]["median_ms"]
             data["baseline_over_current"][mode] = ratio
             print(f"{mode}   отношение медиан времени базового образа и нового {ratio:.3f}")
     target = args.output or BUILD / f"bench-{args.action}.json"

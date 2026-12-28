@@ -6,6 +6,7 @@ local limits=require("vm.isa").limits
 local bounded=require("vm.verify").bounded
 local Pool={}
 Pool.__index=Pool
+local function weakValues() return setmetatable({},{__mode="v"}) end
 
 function Pool.new(image,ram_limit,count_limit,font,proof,version)
     ram_limit=ram_limit or limits.ram
@@ -13,7 +14,34 @@ function Pool.new(image,ram_limit,count_limit,font,proof,version)
     assert(bounded(ram_limit,1,2147483647) and bounded(count_limit,1,65536),"Неверные пределы парка ПК")
     return setmetatable({image=image,font=font,proof=proof,version=version,ram_limit=ram_limit,count_limit=count_limit,
         entries={},count=0,bytes=0,background={},cursor=1,priorityCount=0,priorityCursor=0,
-        images=setmetatable({},{__mode="v"})},Pool)
+        ready={},credits={},
+        images=weakValues(),loading={auto=weakValues(),ref=weakValues()}},Pool)
+end
+
+-- Каждый запрос продвигает общий загрузчик на один шаг. Пока результат
+-- не готов, его удерживают сами запросы, даже если первый ПК выключили.
+function Pool:loadImage(request,loader,mode)
+    local binary=request.binary
+    local image=self.images[binary]
+    if image and (not mode or mode==image.mode) then return image end
+    -- Проверке без запуска достаточно ref. Готовый образ публикует
+    -- вызывающая сторона после проверки сигнатуры точки входа.
+    mode=mode or "ref"
+    local pending=self.loading[mode]
+    local job=request.job or pending[binary]
+    if not job then
+        job={step=loader(binary,mode)}
+        pending[binary]=job
+    end
+    request.job=job
+    if job.step then
+        local ok,result=pcall(job.step)
+        if ok and not result then return end
+        pending[binary]=nil
+        job.step,job.ok,job.result=nil,ok,result
+    end
+    if not job.ok then error(job.result,0) end
+    return job.result
 end
 
 -- Меняем контекст только после проверки образа и успешного выделения новой памяти
@@ -65,33 +93,46 @@ function Pool:setBackground(id,enabled)
             pc.queued=true
             pc.queueId=id
             if pc.priority then self.priorityCount=self.priorityCount+1 end
-            self.background[#self.background+1]=id
+            pc.queueIndex=#self.background+1
+            self.background[pc.queueIndex]=id
         end
     elseif pc.queued then
         pc.queued,pc.fastUntil,pc.queueId=nil,nil,nil
         pc.fastGrant,pc.fastUsed=nil,nil
         if pc.priority then self.priorityCount=self.priorityCount-1 end
-        for i,key in ipairs(self.background) do
-            if key==id then
-                table.remove(self.background,i)
-                if self.cursor>i then self.cursor=self.cursor-1 end
-                if self.priorityCursor>=i then self.priorityCursor=self.priorityCursor-1 end
-                break
-            end
-        end
+        local i=pc.queueIndex
+        pc.queueIndex=nil
+        table.remove(self.background,i)
+        for j=i,#self.background do self.entries[self.background[j]].queueIndex=j end
+        if self.cursor>i then self.cursor=self.cursor-1 end
+        if self.priorityCursor>=i then self.priorityCursor=self.priorityCursor-1 end
     end
 end
 
 -- Экран и приоритетный фон пользуются одинаковым квантом, скоростью CPU и пределом кадра
 function Pool.runFrame(pc,credit,deadline,clock)
     local used=0
-    while used<credit do
+    while used<credit and clock()<deadline do
         local state,cost,value=pc:run(math.min(32768,credit-used))
         used=used+cost
         if state~="budget" then return used,state,value end
-        if clock()>=deadline then break end
     end
     return used,"budget"
+end
+
+local function spend(self,pc,credit,clock,deadline,stopped,present,serving)
+    pc.serving=serving
+    local ok,cost,state,reason=pcall(Pool.runFrame,pc,credit,deadline,clock)
+    pc.serving=nil
+    if not ok or (state~="budget" and state~="sleep" and state~="frame") then
+        local id=pc.queueId
+        self:remove(id)
+        if stopped then stopped(id,pc,ok and state or "host",ok and reason or cost) end
+        return
+    end
+    pc.fastUsed=pc.fastUsed+cost
+    if pc.nearScreen and present then present(pc) pc.refreshScreen=nil end
+    if state=="budget" and cost<credit then return credit-cost end
 end
 
 function Pool:backgroundFrame(pc,clock,deadline,stopped,present,serving)
@@ -102,17 +143,7 @@ function Pool:backgroundFrame(pc,clock,deadline,stopped,present,serving)
     pc.fastUntil,pc.fastUsed=now+.1,0
     if credit<=0 then return end
     if pc.sound and not pc.sound.suspended then pc.sound:update() end
-    pc.serving=serving
-    local ok,cost,state,reason=pcall(Pool.runFrame,pc,credit,deadline,clock)
-    pc.serving=nil
-    if not ok or (state~="budget" and state~="sleep" and state~="frame") then
-        local id=pc.queueId
-        self:remove(id)
-        if stopped then stopped(id,pc,ok and state or "host",ok and reason or cost) end
-        return
-    end
-    pc.fastUsed=cost
-    if pc.nearScreen and present then present(pc) pc.refreshScreen=nil end
+    return spend(self,pc,credit,clock,deadline,stopped,present,serving)
 end
 
 -- До трети одного кадра на двух адресатов, включая клиента общего сервера.
@@ -128,34 +159,86 @@ function Pool:networkFrame(pc,clock,deadline,stopped,present)
     return first,second
 end
 
--- После обслуживания сети открытый ПК получает две доли оставшегося
--- времени, но не меньше трети. Сетевых партнёров повторно не учитываем.
-function Pool:activeDeadline(now,deadline,first,second)
-    local ready=0
-    for _,id in ipairs(self.background) do
-        local pc=self.entries[id]
-        if pc.priority and pc~=first and pc~=second and (not pc.wakeAt or pc:seconds()>=pc.wakeAt) then
-            ready=ready+1
-            if ready==4 then break end
+-- Список на один проход. Пока сосед работает, таймер может разбудить
+-- ещё один ПК. Ему достанется место в следующем проходе
+local function priorities(self,first,second,list,partners)
+    local q=self.background
+    local pos,count=self.priorityCursor,0
+    for _=1,#q do
+        pos=pos%#q+1
+        local pc=self.entries[q[pos]]
+        if (pc.priority or pc.viewed or (partners and partners[pc])) and pc~=first and pc~=second
+            and not pc.stalled and (not pc.wakeAt or pc:seconds()>=pc.wakeAt) then
+            count=count+1
+            if list then list[count]=pc elseif count==4 then break end
         end
     end
+    return count
+end
+
+-- Открытый ПК получает две доли времени после сети, но не меньше трети
+function Pool:activeDeadline(now,deadline,first,second)
+    local ready=priorities(self,first,second)
     return deadline-(deadline-now)*ready/(ready+2)
 end
 
--- Если ПК заснул или выдал кадр раньше срока, остаток достаётся следующему.
--- Один обход, один общий срок, продолжение с того места, где остановились.
-function Pool:priorityFrame(clock,deadline,stopped,present,first,second)
-    local q=self.background
-    for _=1,#q do
-        if self.priorityCount==0 or clock()>=deadline then return end
-        self.priorityCursor=self.priorityCursor%#q+1
-        local id=q[self.priorityCursor]
-        local pc=self.entries[id]
-        if pc.priority and pc~=first and pc~=second then
-            self:backgroundFrame(pc,clock,deadline,stopped,present)
-            if not pc.queued then return end
+local function runGroup(self,count,clock,deadline,stopped,present,reserve,partners)
+    if count==0 then return end
+    local ready,credits=self.ready,self.credits
+    local share=(deadline-clock())/count
+    local leader,n=ready[1],0
+    for i=1,count do
+        local pc=ready[i]
+        ready[i]=nil
+        local now=clock()
+        if now<deadline and pc.queued then
+            self.priorityCursor=pc.queueIndex
+            local finish=now+math.min(share,(deadline-now)/(count-i+1))
+            local rest=self:backgroundFrame(pc,clock,finish,stopped,present,partners and partners[pc])
+            if rest and not reserve then
+                n=n+1
+                ready[n],credits[n]=pc,rest
+            end
+            -- После полного круга меняем первого. Если время вышло
+            -- посередине, очередь продолжится с первого пропущенного ПК
+            if i==count and leader.queued then self.priorityCursor=leader.queueIndex end
         end
     end
+    -- Остаток забирает открытый ПК или те, кто не успел завершить кадр.
+    -- Для них продолжаем старый квант без повторной выдачи лимита команд
+    for i=1,n do
+        local pc=ready[i]
+        ready[i]=nil
+        local now=clock()
+        if now<deadline and pc.queued then
+            local finish=now+(deadline-now)/(n-i+1)
+            spend(self,pc,credits[i],clock,finish,stopped,present,partners and partners[pc])
+        end
+    end
+end
+
+function Pool:priorityFrame(clock,deadline,stopped,present,first,second,reserve)
+    if self.priorityCount==0 or clock()>=deadline then return end
+    local count=priorities(self,first,second,self.ready)
+    runGroup(self,count,clock,deadline,stopped,present,reserve)
+end
+
+-- Один сервер игры в LAN может одновременно обслуживать несколько экранов
+function Pool:serverFrame(clock,deadline,stopped)
+    if clock()>=deadline then return end
+    local partners
+    for _,id in ipairs(self.background) do
+        local pc=self.entries[id]
+        if (pc.viewed or pc.priority) and pc.nic then
+            local other=pc.nic:partner()
+            if other and not other.viewed and not other.priority then
+                partners=partners or {}
+                partners[other]=true
+            end
+        end
+    end
+    local count=priorities(self,nil,nil,self.ready,partners)
+    runGroup(self,count,clock,deadline,stopped,nil,false,partners)
 end
 
 -- Сначала обслуживаем открытый экран. Если фон ушёл в ожидание, остаток
@@ -165,8 +248,9 @@ function Pool:activeFrame(pc,credit,clock,deadline,stopped,present,first,second)
     if now>=deadline then return 0,"budget" end
     local untilActive=self:activeDeadline(now,deadline,first,second)
     local used,state,value=Pool.runFrame(pc,credit,untilActive,clock)
-    self:priorityFrame(clock,deadline,stopped,present,first,second)
-    if state=="budget" and used<credit and clock()<deadline then
+    local resume=state=="budget" and used<credit
+    self:priorityFrame(clock,deadline,stopped,present,first,second,resume)
+    if resume and clock()<deadline then
         local extra
         extra,state,value=Pool.runFrame(pc,credit-used,deadline,clock)
         used=used+extra
@@ -189,7 +273,7 @@ function Pool:tick(clock,seconds,limit,stopped,present,separatePriority)
             if self.cursor>#queue then self.cursor=1 end
             local id=queue[self.cursor]
             local pc=self.entries[id]
-            local ready=not (separatePriority and pc.priority) and (round==1 or pc.extra)
+            local ready=not (separatePriority and (pc.priority or pc.viewed)) and (round==1 or pc.extra)
                 and (not pc.fastUntil or start>=pc.fastUntil)
             if ready and pc.wakeAt then
                 local elapsed=pc.clock==clock and pc.elapsed+start-pc.since or pc:seconds()

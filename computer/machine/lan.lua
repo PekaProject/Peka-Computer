@@ -185,6 +185,7 @@ function Nic:release(pid,reset)
     for _,s in pairs(self.sockets) do
         if not pid or s.owner==pid then s:close(reset) end
     end
+    if not pid then self.interrupt,self.recent,self.turn=nil,nil,nil end
 end
 
 function Nic:detach()

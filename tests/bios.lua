@@ -53,8 +53,25 @@ return function(lab)
         return "D2B1"..word(1)..word(2)..word(#program)..word(Disk.adler(program))
             ..string.rep("\0",1024-20)..program
     end
-    local a=start("a")
+    -- Второй ПК подхватывает незавершённую загрузку, даже если первый выключен.
+    local loads=0
+    local function loading(id)
+        local pc=start(id)
+        pc.bios.loader=function(...)
+            loads=loads+1
+            return vm.loader(...)
+        end
+        untilState(pc,function() return pc.pending and pc.pending.binary end)
+        local status,used=pc:run(1)
+        assert(status=="budget" and used==1 and pc.bios)
+        return pc
+    end
+    loading("first")
+    local a=loading("a")
+    pool:remove("first")
+    collectgarbage("collect")
     launched(a)
+    assert(loads==1,"Повторная подготовка одного образа")
     local source=a.bus.handles[a.bus:bootDevice()]
     assert(source.kind==5 and a.cpu.image.data==vm.prepare(lab.game and lab.firmware() or lab.read("boot.d2"),"ref").data)
     untilState(a,function(state) return state=="frame" end)

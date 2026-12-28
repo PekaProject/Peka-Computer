@@ -53,7 +53,7 @@ local function readBus(r,bus)
     local source,epoch=r:u(max),r:u(max)
     local count=r:u()
     assert(count==#bus.devices,"Изменился состав устройств")
-    local saved={sequence=max,handles={},epochs={}}
+    local saved={sequence=max,handles={},epochs={},disks={}}
     local used={}
     for i=1,count do
         local d=bus.devices[i]
@@ -68,9 +68,11 @@ local function readBus(r,bus)
         saved.handles[handle]=d
         saved.epochs[i]=generation
         if d.disk then
-            assert(r:u()==medium(d.disk),"Установлен другой носитель")
-            assert(r:number(-1,4294967295)==d.disk.generation,"Изменилось поколение диска")
-            local size,sum=fingerprint(d.disk.store,r.yield)
+            local disk=d.disk
+            assert(r:u()==medium(disk),"Установлен другой носитель")
+            assert(r:number(-1,4294967295)==disk.generation,"Изменилось поколение диска")
+            saved.disks[disk]=disk.generation
+            local size,sum=fingerprint(disk.store,r.yield)
             assert(r:u()==size and r:u()==sum,"Изменилась основа диска")
         end
         if handle==source then
@@ -283,17 +285,16 @@ local function readTasks(r,pc,pool,loader,bus,state)
     local function guest(main)
         local binary=r:str(limits.file)
         if main then checkBoot(bus.source.disk,binary,r.yield) end
-        local image=pool.images[binary]
-        if not image then
-            local step=loader(binary,pc.firmware.mode)
-            repeat
-                image=step()
-                if r.yield then r.yield() end
-            until image
-        end
+        local request={binary=binary}
+        local image
+        repeat
+            image=pool:loadImage(request,loader,pc.firmware.mode)
+            if not image and r.yield then r.yield() end
+        until image
         local f=image.funcs[image.entry]
         assert(f.params==0 and (main or f.result=="i"),"Неверная сигнатура программы")
         pool.images[binary]=image
+        if r.yield then r.yield() end
         return image
     end
     local system=r:bool()
@@ -405,12 +406,14 @@ local function activeHardware(r,pc)
     local hw,bus=pc.hardware,pc.bus
     if banks==hw.banks and outputs==hw.outputs then return hw,bus end
     hw=assert(Hardware.configure(pc.box.parts,nil,banks,outputs))
-    return hw,Bus.new(pc,hw,bus.hdd and bus.hdd.disk,bus.drive and bus.drive.disk,bus.usb and {})
+    return hw,Bus.new(pc,hw,bus.hdd and bus.hdd.disk,bus.drive and bus.drive.disk,bus.usb and {count=#bus.usb})
 end
 
 -- В процессе чтения новый ПК ещё принадлежит BIOS. Дескрипторы, данные и
 -- ограничение памяти меняются только после проверки всего снимка
 function H.restore(bytes,pc,pool,loader,yield,checksum)
+    local original=pc.bus
+    local sequence,countDevices=original.sequence,#original.devices
     local r=Archive.reader(bytes,yield,checksum)
     assert(r:raw(#magic)==magic,"Другая версия снимка")
     assert(r:str(32)==tostring(pc.box.serial or pc.box.inv),"Корпус заменён")
@@ -434,7 +437,6 @@ function H.restore(bytes,pc,pool,loader,yield,checksum)
     local bus=readBus(r,active)
     local state={elapsed=r:number(),hardware=hw,bus=active}
     local wake=r:number()
-    if wake>0 then state.wakeAt=wake end
     state.inputMode=0
     assert(Pointer.mode(state,r:u(65535))==0,"Неверный режим мыши")
     state.textMode,state.guestPaste,state.background=r:bool(),r:bool(),r:bool()
@@ -459,11 +461,21 @@ function H.restore(bytes,pc,pool,loader,yield,checksum)
     assert(r:bool()==(pc.sound~=nil),"Изменилась звуковая карта")
     local sound=pc.sound and pc.sound:readState(r)
     r:finish()
+    -- Проверка программы и чтение ОЗУ отдают управление хосту. За это
+    -- время носитель могли заменить или записать на него новые данные.
+    assert(pc.bus==original and original.sequence==sequence and #original.devices==countDevices,
+        "Устройства изменились во время пробуждения")
+    for disk,generation in pairs(bus.disks) do
+        assert(disk.store and disk.generation==generation and not disk.uncertain and not disk.recovery,
+            "Диск изменился во время пробуждения")
+    end
     -- Во время чтения файла соседний фоновый ПК мог запустить приложение
     if pool.bytes-pc.cpu.size+total>pool.ram_limit then error(H.capacity,0) end
     if sound then pc.sound:restore(sound) end
+    if pc.nic then pc.nic:release(nil,true) end
     pool.bytes=pool.bytes-pc.cpu.size+total
     if state.system then pc.bios=nil end
+    bus.sequence=math.max(bus.sequence,sequence)
     applyBus(active,bus)
     if active~=pc.bus and pc.bus.usb then
         for i,d in ipairs(pc.bus.usb) do
@@ -476,6 +488,7 @@ function H.restore(bytes,pc,pool,loader,yield,checksum)
         USB.reset(active)
     end
     for k,v in pairs(state) do pc[k]=v end
+    pc.wakeAt=wake>0 and wake or nil
     -- Неподтверждённая операция начинается с той же инструкции sys.
     -- У запроса USB останется старый дескриптор, он получит -116
     pc.since=pc.clock and pc.clock()

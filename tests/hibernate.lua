@@ -52,12 +52,13 @@ return function(lab)
     local silent=H.save(pc,pool)
     local waiting,waitingPool=new(image)
     waiting.sound:suspend()
+    waiting.wakeAt=31
     local adapter=table.remove(pc.bus.devices)
     assert(adapter.kind==12)
     reject(H.save(pc,pool),"Изменился состав устройств",waiting,waitingPool)
     table.insert(pc.bus.devices,adapter)
     H.restore(silent,waiting,waitingPool,vm.loader)
-    assert(not waiting.audio and waiting.sound.samples[27] and waiting.sound.song.fm.generated==0)
+    assert(not waiting.wakeAt and not waiting.audio and waiting.sound.samples[27] and waiting.sound.song.fm.generated==0)
     waiting.sound:resume()
     pc.sound:resume()
     assert(pc.audio and waiting.audio==pc.audio)
@@ -90,6 +91,10 @@ return function(lab)
     local nextBlock=pc.audio:sub(2800*4+1)..pc.sound.song.fm:render(560)
     assert(#nextBlock==4480*4)
     local fresh,other=new(image)
+    local restoredCard=lan:attach(fresh,"case",42)
+    assert(restoredCard:bind(1,"udp",5050)==port)
+    local extra=restoredCard:bind(1,"udp",5051)
+    assert(extra>port and restoredCard.sockets[port]:poll(1,true)==0)
     reject(bytes:sub(1,-2),"контрольная сумма",fresh,other)
     reject(bytes,"ресурсы",new(image,nil,"other"))
     fresh.box.parts[2]="d2_cpu50"
@@ -99,9 +104,10 @@ return function(lab)
     reject(H.save(pc,pool),"цепочка вызовов",fresh,other)
     cpu.stack[1].pc=4
     now=1000
+    assert(restoredCard.sockets[port] and restoredCard.sockets[extra])
     H.restore(bytes,fresh,other,vm.loader)
-    local restoredCard=lan:attach(fresh,"case",42)
-    assert(not fresh.wakeAt and not restoredCard.sockets[port] and restoredCard:bind(1,"udp",5050)>port)
+    assert(not fresh.wakeAt and not restoredCard.interrupt and not next(restoredCard.sockets))
+    assert(restoredCard:bind(1,"udp",5050)>extra)
     assert(not pc.nic and card.count==0)
     local restored=fresh.cpu
     assert(restored:read(20480,8192)==sparse..sparse)
@@ -150,6 +156,34 @@ return function(lab)
     pc:run(16384)
     pc:run(16384)
     assert(pc:run(8)=="halt" and pc.cpu.value==0 and folder.saved)
+
+    -- Хост читает основу диска частями. За это время может смениться носитель или его содержимое
+    do
+        local source,park=new(image)
+        source.bus:replace(Disk.memory("",32768))
+        local saved=H.save(source,park)
+        local target,other=new(image)
+        local disk=Disk.memory("",32768)
+        target.bus:replace(disk)
+        disk.store.fingerprint=function()
+            assert(disk:transfer(0,1,("x"):rep(512)))
+            return 0,1
+        end
+        reject(saved,"Диск изменился",target,other)
+        assert(disk:transfer(0,1)==("x"):rep(512))
+        disk=Disk.memory("",32768)
+        target.bus:replace(disk)
+        local replacement=Disk.memory("",32768)
+        disk.store.fingerprint=function()
+            target.bus:replace(replacement)
+            return 0,1
+        end
+        local before,sequence=target.cpu,target.bus.sequence
+        local ok,reason=pcall(H.restore,saved,target,other,vm.loader)
+        assert(not ok and tostring(reason):find("Устройства изменились",1,true),tostring(reason))
+        assert(target.cpu==before and not target.restored and target.bus.drive.disk==replacement)
+        assert(target.bus.drive.generation>sequence)
+    end
 
     -- Вставленную на ходу память и встроенное видео плата включит только после сброса
     local video=vm.prepare(binary({{"sys",2,26,1},{"ret",2}},256))
