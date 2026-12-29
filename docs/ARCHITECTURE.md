@@ -30,6 +30,14 @@ The [scheduler](../computer/machine/scheduler.lua) accepts a monotonic clock in 
 
 [Port 45](FIXED.md) processes bounded 16.16 operations in the caller's address space. [Port 36](RASTER.md) rasterizes surfaces on D2 Graphics. These are board devices, so both work with the standard D2 instruction set.
 
+## Inspecting a machine
+
+A host can wrap one machine with `require("machine.monitor").new(pc, clock, symbols)`. Pass a monotonic clock in seconds. The optional `symbols(image)` returns a display name, a verified D2 listing and the image digest. Call `monitor:run(grant)` in place of `pc:run(grant)`. Call `monitor:close()` before returning control to the scheduler.
+
+Slot 0 is the program, BIOS or kernel. Slots 1 to 16 belong to tasks. Use `ps()` and `inspect(pid)` while stopped. Breakpoints and memory watches follow the CPU instance even if the kernel reuses the slot. On a child fault the fourth return value of `run` is the failed slot. Its RAM is still available until the kernel runs again.
+
+`record(true)` keeps the last 64 port calls. `profile("sample")` estimates hot functions, while `profile("exact")` counts D2 units at block boundaries. `report()` separates host milliseconds from guest costs. Timing includes emulation and port handling, excludes idle time between grants and keeps the last 1,024 frame times. After 128 processes, further work counts towards `unattributed`.
+
 ## Networking and storage
 
 The network adapter exposes available networks and the current connection. The OS chooses a network and stores its profiles. The host implements packet delivery and controls external access. [Port 41](DEVICES.md#signature-verification) provides verification operations. The guest selects the publisher and key.

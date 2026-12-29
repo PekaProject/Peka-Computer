@@ -97,6 +97,31 @@ return function(lab)
     assert(pc.system.slots[16].cpu.stack[1].r[2]==-1)
     assert(request(6,16,0,0,0,8)==0 and run(16)==1 and #pc.serial==1)
     assert(cpu:read(24,4)==put(-1) and request(4,16)==0)
+    -- Inspect a child after the scheduler switched back, but before slot reuse.
+    local dbg=require("machine.monitor").new(pc,pc.clock)
+    local failed=image({{"iconst",2,42},{"store8",2,1,7},{"trap",9}},16)
+    assert(spawn(1,failed)==0)
+    dbg:breakpoint(1,"1:2")
+    dbg:watch(1,7,1)
+    dbg:profile("exact")
+    dbg:record(true)
+    cpu:write(0,put(32)..put(2)..put(2)..put(1)..put(1024)..put(32800)..put(50)..put(0))
+    local function expect(event)
+        for i=1,10 do
+            local state,used,v,id=dbg:run(32)
+            if state~="budget" then assert(state==event and id==1) return v end
+        end
+        error("No "..event)
+    end
+    expect("break")
+    assert(dbg:location().pc==2 and dbg:inspect().stack[1].regs[2]==42)
+    assert(expect("watch").after=="*" and expect("fault")=="trap")
+    assert(pc.cpu==cpu and dbg:inspect(1).value=="trap" and #dbg:ps()==2)
+    assert(dbg:report().steps==5 and dbg:devices().recent[1].port==32)
+    assert(request(4,1)==0 and spawn(1,failed)==0 and run(1)==2)
+    assert(not dbg.points[dbg:cpu(1)] and request(4,1)==0)
+    dbg:close()
+    assert(not rawget(pc,"service"))
     for _,sample in ipairs({
         {{{"trap",9}},-207},
         {{{"load32",1,1,13},{"ret",1}},-201},
