@@ -1,4 +1,4 @@
-/* Своя нумерация знаков. Каждую строку матрицы 5x7 выводим дважды */
+/* This font uses local glyph indices and doubles each row of a 5x7 bitmap. */
 static const char alphabet[]=" ABCDEFGHIJKLMNOPQRSTUVWXYZ12/+>";
 static const unsigned char rows[][7]={
     {0}, {14,17,17,31,17,17,17}, {30,17,17,30,17,17,30},

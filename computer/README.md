@@ -1,15 +1,42 @@
-# Peka Computer
+# Embedding the M1
 
-Для встраивания в свой хост возьмите архив из каталога dist после выполнения команды task package. Внутри лежат прошивка, ядро с примером приложения, VM и устройства M1. Чтобы запустить этот диск в консоли, передайте build/kernel.img программе [Standalone](https://github.com/PekaProject/Standalone).
+English · [Русский](https://github.com/PekaProject/Computer/blob/main/computer/README.ru.md)
 
-Включите пути `core/?.lua` и `computer/?.lua` в `package.path`. В `computer/host/peka.lua` есть рабочий пример. Создайте окружение один раз через `require("machine.platform").new(host)`. Передайте адаптер `memory` и строку `version` из `computer/VERSION`. Для запуска с BIOS нужна функция `firmware()`, которая возвращает содержимое `build/programs/bios.d2`.
+See [Running an M1 in LuaJIT](https://github.com/PekaProject/Computer/blob/main/docs/PLATFORM.md) for a complete boot example. The `task package` archive in `dist/` includes the VM, M1 devices, firmware and a kernel with a small application.
 
-Функция `font()` для чтения `computer/fonts/unifont.bitmap` и адаптер `crypto` необязательны. Гость проверяет их наличие через `d2_machine_caps()`. Порт 43 выдаёт версию компьютера и без них.
+## Host services
 
-Для одной машины вызовите `local pc,pool=platform.boot(parts,devices)`. Возвращаемый `pool` владеет ресурсами, при завершении вызовите `pool:clear()`. Слоты платы перечислены в `computer/machine/hardware.lua`. Хост передаёт часы в секундах, RTC, диски и опциональные устройства. `platform.sectors.memory(bytes,sectors)` открывает диск с неизменной основой и изменёнными страницами в памяти. Для сохранения между запусками передайте собственное хранилище в `platform.sectors.open`.
+Add `core/?.lua` and `computer/?.lua` to `package.path`. Create one platform with `require("machine.platform").new(host)`. [peka.lua](https://github.com/PekaProject/Computer/blob/main/computer/host/peka.lua) shows the default LuaJIT setup.
 
-Для двух портов USB задайте `devices.usb={}` до запуска. Подключить устройство можно и позже через `pc.bus:plug(1,spec)`, извлечь через `pc.bus:plug(1,nil)`. В `spec` укажите `protocol`, `version` и функцию `open(emit,active)`. Она возвращает объект с методом `request(op,data,capacity)` и необязательным `close()`. Вызов `emit(bytes)` ставит событие в очередь, `active()` проверяет, открыт ли ещё этот сеанс. Ядро работает с сообщениями до 4096 байт через порт 44 и `computer/sdk/include/d2_usb.h`.
+| Host field | Purpose |
+| --- | --- |
+| `memory` | Memory adapter for D2 |
+| `version` | Version string from `computer/VERSION` |
+| `firmware()` | Read `build/programs/bios.d2` for a BIOS boot |
+| `font()` | Optional reader for `computer/fonts/unifont.bitmap` |
+| `crypto` | Optional verification adapter |
+| `manual` | Optional host documentation, up to 16 KiB |
 
-`pc:run(бюджет)` возвращает состояние, стоимость и данные события. При `sleep` третий результат задаёт паузу в секундах. На `frame` хост может показать текущий видеовыход. Для клавиатуры используйте `pc:keyboard(маска, группа)`. Номера четырёх групп начинаются с нуля, порядок битов задан константами `D2_SCAN_*` в `computer/sdk/d2.h`. Текст передавайте отдельно через `pc:input(строка)`. Пример обработки событий находится в [Standalone](https://github.com/PekaProject/Standalone/blob/main/platforms/standalone/console.lua).
+Guests can check the available services with `d2_machine_caps()`. Port 43 always reports the M1 version.
 
-Для сборки собственного ядра через независимый D2 SDK добавьте к d2cc `-nostdlib -I computer/sdk -I computer/sdk/include`. Протокол загрузки задаёт `computer/sdk/include/d2_boot.h`. Файлы лицензий шрифта и таблиц ширины символов находятся в `computer/licenses/`.
+## Running a computer
+
+Call `local pc, pool = platform.boot(parts, devices)`. Use the slot order in [hardware.lua](https://github.com/PekaProject/Computer/blob/main/computer/machine/hardware.lua). Supply a clock in seconds, an RTC, disks and any additional devices. Call `pool:clear()` when finished.
+
+`platform.sectors.memory(bytes, sectors)` keeps the original bytes intact and stores changed pages in memory. For persistence, supply a store to `platform.sectors.open`.
+
+`pc:run(budget)` returns the state, cost and event data. On `sleep` the third result is a delay in seconds. On `frame` the host can present the current output. Send physical keys with `pc:keyboard(mask, bank)`. The four banks start at zero and follow `D2_SCAN_*` in [d2.h](https://github.com/PekaProject/Computer/blob/main/computer/sdk/d2.h). Send text separately with `pc:input(string)`.
+
+## USB
+
+Pass `devices.usb = {}` at boot to expose two ports. Use `pc.bus:plug(1, spec)` to attach a device and `pc.bus:plug(1, nil)` to unplug it.
+
+- Set `protocol`, `version` and `open(emit, active)` on `spec`.
+- Return an object with `request(op, data, capacity)` and optionally `close()`.
+- `emit(bytes)` queues an event. `active()` checks that the session is still open.
+
+[Port 44](https://github.com/PekaProject/Computer/blob/main/docs/ABI.md#usb) carries kernel messages up to 4096 bytes. See [d2_usb.h](https://github.com/PekaProject/Computer/blob/main/computer/sdk/include/d2_usb.h).
+
+To [build a kernel](https://github.com/PekaProject/Computer/blob/main/docs/KERNEL.md) with the D2 SDK, pass `-nostdlib -I computer/sdk -I computer/sdk/include` to d2cc. [d2_boot.h](https://github.com/PekaProject/Computer/blob/main/computer/sdk/include/d2_boot.h) defines the boot record.
+
+[Architecture](https://github.com/PekaProject/Computer/blob/main/docs/ARCHITECTURE.md) · [Font and character width licenses](https://github.com/PekaProject/Computer/tree/main/computer/licenses)

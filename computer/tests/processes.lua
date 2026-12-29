@@ -1,4 +1,4 @@
--- Ядро из двух команд позволяет проверить границы портов без сборки ОС
+-- A two-instruction kernel lets us test port boundaries without building an OS.
 return function(lab)
     local vm=lab.vm
     local function image(code,ram,data)
@@ -42,13 +42,13 @@ return function(lab)
     assert(request(7,0,0,0,0,2)==0 and pc.inputMode==0)
     assert(spawn(1,("a"):rep(32))==-9 and pool.bytes==65536)
     assert(spawn(1,client,16)==-2 and spawn(17,client)==-2)
-    -- Проверка не создаёт исполняемый образ. Повторно совпасть должны все байты.
+    -- Validation caches no executable. A cache hit needs an exact byte match.
     cpu:write(128,client)
     assert(request(9,0,128,#client)==16384 and not pool.images[client])
     assert(request(9,0,128,#client)==16384 and pool.checkedCount==1)
     cpu:write(128,"!")
     assert(request(9,0,128,#client)==-9 and pool.checkedCount==1)
-    -- Заголовок цел, но ret ссылается на регистр 0.
+    -- The header is valid but ret refers to register 0.
     cpu:write(128,client:sub(1,-2).."\0")
     assert(request(9,0,128,#client)==-9 and pool.checkedCount==1)
     assert(spawn(1,client,1)==0 and spawn(2,client,1)==0 and pc.system.slots[2].rights==1)
@@ -79,7 +79,7 @@ return function(lab)
     assert(run(2)==1 and cpu:read(24,4)==put(-7))
     assert(request(4,2)==0 and request(4,1)==0 and pool.bytes==65536)
     assert(not next(pc.system.slots))
-    -- Даже с доступом ко всем обычным устройствам питание меняет только ядро
+    -- Even with all device permissions, only the kernel controls power.
     local power=image({{"iconst",1,2},{"sys",2,39,1},{"ret",2}},32)
     assert(spawn(1,power,15)==0 and pc.keyboardState.count==0 and run(1)==1 and not pc.powerRequest)
     assert(cpu:read(24,4)==put(-1) and request(4,1)==0)

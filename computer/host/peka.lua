@@ -1,4 +1,4 @@
--- Положение файлов одинаково в дереве исходников и в комплекте Peka Computer
+-- The source tree and the archive share this layout.
 local source=debug.getinfo(1,"S").source:sub(2)
 local root=(source:match("^(.*[/\\])") or "./").."../../"
 package.path=root.."core/?.lua;"..root.."computer/?.lua;"..package.path

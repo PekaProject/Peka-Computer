@@ -1,5 +1,5 @@
--- Проекция индексированных выпуклых многоугольников. Общие рёбра хранятся
--- один раз. Для отсечённых рёбер пересечение рассчитываем в порядке обхода
+-- Project indexed convex polygons. Store shared edges once and intersect clipped edges in
+-- traversal order.
 local Float=require("vm.float")
 local mem=require("machine.raster_memory")
 local word,range,overlap=mem.word,mem.range,mem.overlap
@@ -32,7 +32,7 @@ local function project(c,x,y,z)
     return min(c.right-.5,max(c.left-.5,u)),min(c.bottom-.5,max(c.top-.5,v)),iz
 end
 
--- Привязка к первой пересечённой строке и стабильный порядок при совпадении x
+-- Start on the first scanline crossed. Keep ties in x stable.
 local function edge(c,layer,u,v,z,u2,v2,z2)
     local top,bottom=ceil(v),ceil(v2)
     if top==bottom then return 0 end
@@ -59,8 +59,8 @@ local function edge(c,layer,u,v,z,u2,v2,z2)
     return n
 end
 
--- Плоскости идут слева, справа, сверху, снизу. Левое пересечение закрывает
--- контур, правое уточняет ближайшую глубину при выборе детализации
+-- Clip left, right, top, bottom. The left intersection closes the contour. The right refines the
+-- nearest depth for LOD.
 local function clip(c,mask,layer,x,y,z,a,b,d)
     local cut=false
     for j=0,3 do
@@ -138,7 +138,7 @@ local function polygon(c,m,p,i,size)
     return true
 end
 
--- Ветвления зависят от геометрии. Проекцию точек и запись оставляем LuaJIT
+-- Geometry makes branching unpredictable. Leave point projection and writes to LuaJIT.
 if jit and jit.off then jit.off(polygon) jit.off(clip) jit.off(edge) end
 
 return function(q,m,size)

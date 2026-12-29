@@ -3,7 +3,7 @@
 
 #include <d2_video.h>
 
-/* Индексный цвет, глубина из старших 16 бит знакового 1.31. Адрес 0 отключает буфер */
+/* Indexed color and the upper 16 bits of signed 1.31 depth. Address zero disables a buffer. */
 enum {
     D2_R_SPANS = 1, D2_R_TRIANGLES = 2, D2_R_SCALE = 4, D2_R_COVERAGE = 8, D2_R_PROJECT = 16, D2_R_AFFINE = 32,
     D2_R_TRANSFORM = 64, D2_R_LIGHTMAP = 128, D2_R_BLEND = 256, D2_R_PACKED = 512,
@@ -13,14 +13,14 @@ enum {
 typedef struct { int x,y,length; unsigned next; } d2_span;
 typedef struct { int x,y; float u,v,inverse_z; } d2_vertex;
 typedef struct { d2_vertex p[3]; } d2_triangle;
-/* Быстрые треугольники с аффинной интерполяцией. UV 16.16, свет 8.8, глубина 1.31 */
+/* Affine triangles use 16.16 UVs, 8.8 lighting and 1.31 depth. */
 typedef struct { int x,y,u,v,light,inverse_z; } d2_fixed_vertex;
 typedef struct { d2_fixed_vertex p[3]; } d2_affine;
 typedef struct { int x,y; unsigned width,height; } d2_blit_rect;
 typedef struct { float origin,dx,dy; } d2_plane;
 
-/* Активные рёбра отсортированы по первой строке и x. Координаты x и dx в 12.20.
-   Номер 0 пропускается, 1 отведён фону. Меньший priority ближе к камере */
+/* Sort active edges by first row and x. Both x and dx use 12.20. Skip ID 0, reserve 1 for the
+ * background. Lower priority is closer. */
 typedef struct { int x,dx,first,last; unsigned short close,open; } d2_edge;
 typedef struct { int priority; unsigned compare_depth; d2_plane inverse_z; unsigned head; } d2_layer;
 typedef struct {
@@ -28,8 +28,8 @@ typedef struct {
     unsigned left,top,right,bottom;
 } d2_coverage;
 
-/* Вершины xyz, пары индексов u16, направленные рёбра i32. Знак меняет обход.
-   Плоскость задаётся nx,ny,nz,d. Внутри скалярное произведение >= d */
+/* XYZ vertices, u16 index pairs and signed i32 edges. A negative edge reverses traversal. A
+ * point is inside when dot(normal, xyz) >= d. */
 typedef struct { unsigned indices,count,clip_mask,plane; } d2_polygon;
 typedef struct { d2_plane inverse_z; float nearest; } d2_projection;
 typedef struct {
@@ -41,8 +41,8 @@ typedef struct {
     float clip[4][4];
 } d2_project;
 
-/* Четыре байта x,y,z,индекс нормали или три float. Результат записывается
-   в x,y,light,inverse_z массива d2_fixed_vertex с указанным шагом в байтах */
+/* Input is four bytes (x, y, z, normal index) or three floats. Write x, y, light and inverse_z
+ * to d2_fixed_vertex with the specified byte stride. */
 typedef struct {
     unsigned points,format,output,stride,normals,normal_count;
     float matrix[3][4],cx,cy,direction[3],diffuse;
@@ -54,17 +54,15 @@ typedef struct {
     unsigned color,depth,texture,tw,th;
     unsigned list,count;
     d2_plane u,v,inverse_z;
-    int adjust_u,adjust_v; /* Для LIGHTMAP смещение в текселях, count задаёт шаг сетки */
-    unsigned shades; /* D2_R_AFFINE и D2_R_LIGHTMAP. 64 ряда по 256 индексов или 0 */
+    int adjust_u,adjust_v; /* LIGHTMAP uses a texel offset and count as the grid step. */
+    unsigned shades; /* D2_R_AFFINE and D2_R_LIGHTMAP take 64 rows of 256 indices, or zero. */
 } d2_raster;
 
-/* Два индекса на байт, левый в младших четырёх битах. Палитра из 16 байт.
-   BLIT: прямоугольники назначения и источника, обрезка в координатах назначения.
-   TILES: от (x,y) до (w,h) включительно, flags>>8 дробных бит UV.
-   MAP: w и h в тайлах, (u,v) - первая ячейка карты.
-   MASK: src - список из u масок w на h бит, v - правое поле.
-   RECT: u и v задают два индекса (бит 4 пропускает пиксель), flags - узор 4x4,
-   du - радиус скругления, dv - контур (1) или заливка (0). */
+/* Two indices per byte, left pixel in the low nibble. Palette size is 16 bytes. BLIT clips
+ * both rectangles in destination space. TILES includes (x,y) through (w,h) and uses flags>>8
+ * fractional UV bits. MAP starts at cell (u,v) with w and h in tiles. MASK reads u masks of w
+ * by h bits at src, with right margin v. RECT uses u and v as indices (bit 4 skips the pixel),
+ * flags as a 4x4 pattern, du as corner radius and dv for outline (1) or fill (0). */
 enum {
     D2_I4_EXPAND=1, D2_I4_BLIT=2, D2_I4_TILES=3, D2_I4_RECT=4,
     D2_I4_MAP=5, D2_I4_MASK=6, D2_I4_LINE=7, D2_I4_ELLIPSE=8
@@ -87,7 +85,7 @@ static inline int d2_packed_submit(d2_packed *cmd) {
     return d2_sys(D2_RASTER,D2_ADDR(cmd));
 }
 
-/* Палитра RGB888 и обратная таблица RGB555 -> индекс. Маска A8 может быть нулевой */
+/* RGB888 palette with an RGB555 reverse lookup. The A8 mask is optional. */
 typedef struct { unsigned palette,lookup,mask,opacity; } d2_blend;
 
 static inline unsigned d2_raster_caps(void) {
@@ -101,7 +99,7 @@ static inline int d2_raster_submit(d2_raster *cmd) {
     return d2_sys(D2_RASTER,D2_ADDR(cmd));
 }
 
-/* Сначала непрозрачная геометрия, затем полупрозрачная от дальней к ближней */
+/* Draw opaque geometry first, then translucent geometry back to front. */
 static inline int d2_raster_blend(const d2_raster *cmd,const d2_blend *blend) {
     d2_raster copy=*cmd;
     copy.op|=D2_R_BLEND;

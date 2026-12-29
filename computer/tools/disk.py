@@ -1,4 +1,4 @@
-"""Сборка компактного загрузочного диска D2B1 из программы D2IR."""
+"""Build a compact D2B1 boot disk from a D2IR program."""
 
 import argparse
 from pathlib import Path

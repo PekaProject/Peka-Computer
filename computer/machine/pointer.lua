@@ -1,7 +1,7 @@
 local bounded=require("vm.verify").bounded
 local M={}
 
--- Бит 0 отдаёт Esc программе. Бит 3 дополняет абсолютные координаты движением и отпусканием
+-- Bit 0 routes Escape to the guest. Bit 3 adds move and release events to absolute input.
 function M.valid(flags)
     return bounded(flags,0,5) or flags==10 or flags==11
 end
@@ -33,12 +33,12 @@ function M.push(pc,x,y,buttons,wheel)
     if not q then q={} pc.mouseQueue=q end
     local last=q[#q]
     if bit.band(pc.inputMode,4)~=0 and last and last.buttons==buttons then
-        -- Между двумя тиками гостя суммируем движение, сохраняя границы нажатий
+        -- Accumulate motion between ticks without merging distinct button presses.
         last.x,last.y=limit(last.x+x),limit(last.y+y)
         last.wheel=limit(last.wheel+wheel)
         return
     end
-    -- При перетаскивании оставляем точку нажатия и последнее положение
+    -- Keep the press position and the latest drag position.
     if pc.inputMode>=8 and last and last.buttons==buttons and last.wheel==0 and wheel==0
         and (bit.band(buttons,65535)==0 or (#q>1 and q[#q-1].buttons==buttons)) then
         last.x,last.y=limit(x),limit(y)

@@ -1,4 +1,4 @@
--- Разреженный носитель. Сначала пишем страницы в свободные копии, последним - индекс
+-- Write dirty pages to free slots before committing the new index.
 local bounded=require("vm.verify").bounded
 local Disk={sector=512,limit=32}
 Disk.__index=Disk
@@ -15,7 +15,7 @@ local function number(s,i)
     return a+256*b+65536*c+16777216*d
 end
 
--- Adler-32 обнаруживает повреждение при неполной записи
+-- Adler-32 catches partial writes.
 function Disk.adler(data,previous,first,last)
     previous=previous or 1
     local a,b=previous%65536,floor(previous/65536)
@@ -42,7 +42,7 @@ local function write(store,key,body)
     local ok,result,check=pcall(store.write,key,data)
     if not ok or type(result)~="number" then return -6 end
     if result~=0 then return result end
-    -- Потоковое хранилище отдаёт байты контрольного чтения вместе с суммой.
+    -- Streaming storage returns the readback bytes with their checksum.
     if check~=nil then
         if check~=data then return -6,true end
         return 0
@@ -51,8 +51,7 @@ local function write(store,key,body)
     return 0
 end
 
--- Два индекса держат текущую и предыдущую версии. После смены индекса
--- можно освободить только страницы, которые не нужны уже ни одному из них.
+-- Keep both current and previous indexes. Reclaim a page only when neither references it.
 local function retired(self,old,index,first,last)
     if not old then return end
     local pending={}
@@ -69,8 +68,8 @@ local function publish(self,index,generation,first,last)
     local status,written=write(self.store,key,body)
     if status~=0 then
         if status==-7 or status==-15 then return status end
-        -- Индекс мог попасть на диск до сбоя контрольного чтения. Старые
-        -- номера страниц в этом случае уже нельзя использовать для записи.
+        -- A failed readback doesn't mean the index write failed. Don't reuse the old page IDs
+        -- yet.
         local check=read(self.store,key,#body)
         if check~=body or (generation==0 and not written) then
             self.uncertain=true
@@ -130,7 +129,7 @@ function Disk.open(store,sectors)
     return disk
 end
 
--- Базовый образ остаётся неизменным. Изменённые страницы живут до закрытия диска
+-- Keep the base image immutable. Changes live until the disk closes.
 function Disk.memory(base,sectors,readonly)
     assert(type(base)=="string" and #base%Disk.sector==0 and #base<=sectors*Disk.sector,
         "Размер образа не соответствует носителю")
@@ -144,7 +143,7 @@ end
 local function page(self,i)
     local slot=self.index:byte(i)
     if slot==0 then
-        -- Для съёмного образа достаточно последней страницы, в том числе при чтении по сектору
+        -- Caching the last page also covers sector-by-sector reads from removable images.
         if self.store.readonly and self.store.readPage then
             if i==self.last then return self.data end
             local data=self.store.readPage((i-1)*pageSize,pageSize)
@@ -177,7 +176,7 @@ local function abort(self,index,first,last,status)
     return nil,status
 end
 
--- Один запрос меняет не более двух страниц
+-- A request can dirty at most two pages.
 function Disk:transfer(sector,count,data)
     if not self.store then return nil,-4 end
     if self.uncertain then return nil,-6 end
@@ -207,9 +206,9 @@ function Disk:transfer(sector,count,data)
             local updated=old:sub(1,offset)..data:sub(pos,pos+n-1)..old:sub(offset+n+1)
             latest=updated
             if updated~=old then
-                -- При третьей записи подряд обе старые копии ещё нужны индексам
+                -- On the third consecutive write both old copies can still be live.
                 local slot=0
-                -- Нулевой индекс открывает исходную страницу, в том числе у заводского HDD
+                -- Index zero refers to the base page, including on a preinstalled disk.
                 if updated~=zero or (self.store.base and (i-1)*pageSize<#self.store.base) then
                     slot=1
                     while slot==index:byte(i) or self.retired and self.retired[i]==slot do slot=slot+1 end

@@ -1,4 +1,4 @@
--- Снимок на границе квантов. В файле нет ссылок на Lua, функции и ресурсы движка
+-- Save at a slice boundary. A snapshot can't contain Lua references, callbacks or host handles.
 local Archive=require("machine.archive")
 local Context=require("vm.context")
 local Disk=require("machine.sectors")
@@ -32,7 +32,7 @@ local function saveBus(w,pc)
     w:u(bus.sourceGeneration or 0)
     w:u(#bus.devices)
     for _,d in ipairs(bus.devices) do
-        -- В снимке храним разъём. Устройство к моменту пробуждения может смениться
+        -- Save the port. The device may change while the machine sleeps.
         w:u(d.port and 13 or d.kind)
         w:u(d.port and 0 or d.caps)
         w:u(d.port and 0 or d.value)
@@ -93,7 +93,7 @@ local function applyBus(bus,saved)
     end
 end
 
--- Программа на диске могла быть заменена и до момента сохранения мира
+-- The executable on disk may already differ from the running image.
 local function checkBoot(disk,binary,yield)
     local header=assert(disk:transfer(0,1))
     local function u(i)
@@ -217,7 +217,7 @@ local function readVideo(r,pc,state)
             r:pages(size,function(_,s) pieces[#pieces+1]=s end,256)
             view.frame=table.concat(pieces)
         end
-        -- Кэш глифов, строк и палитры будет заново построен при выводе текста
+        -- Text output rebuilds the glyph, line and palette caches.
         out.charset=r:str(1024)
         assert(#out.charset%4==0,"Неверная таблица знаков")
         local size=r:u(16)
@@ -353,7 +353,7 @@ end
 
 function H.save(pc,pool,checksum)
     assert(H.canSave(pc),"Нельзя возобновить работу ПК")
-    -- Кадр нужен целиком. Запись USB продолжится только в текущем сеансе
+    -- Preserve the entire frame. USB writes can't outlive the session.
     while pc.rasterJob do pc:stepRaster() end
     local w=Archive.writer()
     w:raw(magic)
@@ -376,7 +376,7 @@ function H.save(pc,pool,checksum)
     end
     saveBus(w,pc)
     w:d(pc:seconds())
-    -- Сокеты между сеансами не переносятся. Ядро сразу получит ошибку дескриптора
+    -- Sockets expire at suspend. The kernel gets a bad descriptor on first use.
     w:d(pc.nic and pc.nic:waiting() and 0 or pc.wakeAt or 0)
     w:u(Pointer.settings(pc))
     w:bool(pc.textMode)
@@ -410,8 +410,8 @@ local function activeHardware(r,pc)
         bus.usb and {count=#bus.usb},bus.secondary and bus.secondary.disk)
 end
 
--- В процессе чтения новый ПК ещё принадлежит BIOS. Дескрипторы, данные и
--- ограничение памяти меняются только после проверки всего снимка
+-- Keep the BIOS in control until the entire snapshot passes validation. Then replace handles,
+-- data and memory limits.
 function H.restore(bytes,pc,pool,loader,yield,checksum)
     local original=pc.bus
     local sequence,countDevices=original.sequence,#original.devices
@@ -462,15 +462,14 @@ function H.restore(bytes,pc,pool,loader,yield,checksum)
     assert(r:bool()==(pc.sound~=nil),"Изменилась звуковая карта")
     local sound=pc.sound and pc.sound:readState(r)
     r:finish()
-    -- Проверка программы и чтение ОЗУ отдают управление хосту. За это
-    -- время носитель могли заменить или записать на него новые данные.
+    -- Verification and RAM loading yield to the host. The disk may have changed in the meantime.
     assert(pc.bus==original and original.sequence==sequence and #original.devices==countDevices,
         "Устройства изменились во время пробуждения")
     for disk,generation in pairs(bus.disks) do
         assert(disk.store and disk.generation==generation and not disk.uncertain and not disk.recovery,
             "Диск изменился во время пробуждения")
     end
-    -- Во время чтения файла соседний фоновый ПК мог запустить приложение
+    -- Another machine may have started an application during the read.
     if pool.bytes-pc.cpu.size+total>pool.ram_limit then error(H.capacity,0) end
     if sound then pc.sound:restore(sound) end
     if pc.nic then pc.nic:release(nil,true) end
@@ -490,8 +489,7 @@ function H.restore(bytes,pc,pool,loader,yield,checksum)
     end
     for k,v in pairs(state) do pc[k]=v end
     pc.wakeAt=wake>0 and wake or nil
-    -- Неподтверждённая операция начинается с той же инструкции sys.
-    -- У запроса USB останется старый дескриптор, он получит -116
+    -- Retry the unacknowledged SYS. USB requests keep their old handle and get -116.
     pc.since=pc.clock and pc.clock()
     pc.restored=true
 end

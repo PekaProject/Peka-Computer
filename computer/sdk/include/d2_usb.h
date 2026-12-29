@@ -8,10 +8,10 @@ typedef struct {
     unsigned size,version,handle,generation,op,buffer,input,output;
 } d2_usb_request;
 
-/* Событие разъёма. kind равен нулю после отключения */
+/* Port event. A disconnect sets kind to zero. */
 typedef struct { unsigned port,kind,handle,generation; } d2_usb_change;
 
-/* Ответ заменяет запрос. При успехе результат равен числу байтов ответа */
+/* The reply replaces the request. Returns the reply size in bytes on success. */
 static inline int d2_usb_io(unsigned handle,unsigned generation,unsigned op,
                             void *data,unsigned input,unsigned output) {
     d2_usb_request r={sizeof(r),1,handle,generation,op,(unsigned)(__UINTPTR_TYPE__)data,input,output};

@@ -23,18 +23,18 @@ static inline int d2_graphics(d2_video *cmd) {
 
 #define D2_ADDR(p) ((unsigned)(__UINTPTR_TYPE__)(p))
 
-/* ПЗУ M1. Возвращает ширину 0, 1 или 2. Слева старший бит первой половины строки */
+/* The M1 ROM returns a width of 0, 1 or 2 cells. The first high bit is the leftmost pixel. */
 typedef struct { unsigned code; d2_u8 mask[16][2]; } d2_glyph;
 static inline int d2_font(d2_glyph *g) { return d2_sys(D2_FONT,(int)D2_ADDR(g)); }
 
-/* Знак Unicode либо номер в локальном шрифте. Цвет 0xRRGGBB либо номер в палитре */
+/* Unicode code point or local glyph index. Color is 0xRRGGBB or a palette index. */
 typedef struct { unsigned symbol,mark,fg,bg; } d2_cell;
 enum {
     D2_LOCAL=0x200000, D2_TRAIL=0x400000, D2_WIDE=0x800000,
     D2_INDEX=0x1000000, D2_BOLD=0x2000000, D2_UNDERLINE=0x4000000,
     D2_STRIKE=0x8000000, D2_DIM=0x10000000, D2_ITALIC=0x20000000
 };
-/* Соответствие местных знаков кодам Unicode при выводе в консоль хоста */
+/* Map custom glyphs to Unicode for host console output. */
 static inline int d2_charset(unsigned output,const unsigned *codes,unsigned count) {
     d2_video cmd={.op=D2_V_CHARSET,.output=output,.src=D2_ADDR(codes),.a=count};
     return d2_graphics(&cmd);
@@ -50,13 +50,14 @@ static inline int d2_unicode_screen(unsigned output, const d2_cell *cells,
     return d2_text_grid(output,80,25,1,cells,font,count,rgb,x,y);
 }
 
-/* 80x25. Младший байт ячейки - знак, старший - цвет фона и текста */
+/* 80x25 cells. The low byte selects the glyph, the high byte its foreground and background. */
 static inline int d2_text_screen(unsigned output, const unsigned short *cells,
                                  const void *font, unsigned count, const void *rgb, int x, int y) {
     return d2_text_grid(output,80,25,0,cells,font,count,rgb,x,y);
 }
 
-/* INFO возвращает разрешение w,h, число выходов в a, режимов в b и память спрайтов в c */
+/* INFO returns width and height in w and h, output count in a, mode count in b and sprite
+ * memory in c. */
 static inline int d2_mode_info(unsigned index,d2_video *cmd) {
     *cmd=(d2_video){.op=D2_V_INFO,.src=index};
     return d2_graphics(cmd);
@@ -92,7 +93,7 @@ static inline int d2_upload(unsigned output,int x,int y,unsigned w,unsigned h,co
     return d2_graphics(&v);
 }
 
-/* Общий набор спрайтов для двух выходов. Нулевые размеры освобождают слот */
+/* Both outputs share sprite slots. Zero dimensions release a slot. */
 static inline int d2_sprite(unsigned slot,unsigned w,unsigned h,const void *rgba) {
     d2_video v={.op=D2_V_SPRITE,.w=w,.h=h,.src=D2_ADDR(rgba),.a=slot};
     return d2_graphics(&v);
@@ -108,7 +109,7 @@ static inline int d2_cursor(unsigned output,int x,int y,int slot,unsigned hot_x,
     return d2_graphics(&v);
 }
 
-/* Указатель следует за мышью без публикации нового кадра. Слот -1 скрывает его */
+/* The cursor moves without a new frame. Slot -1 hides it. */
 static inline int d2_pointer_sprite(int slot,unsigned hot_x,unsigned hot_y) {
     d2_video v={.op=D2_V_POINTER,.src=(unsigned)slot,.a=hot_x,.b=hot_y};
     return d2_graphics(&v);

@@ -10,7 +10,7 @@ static inline int d2_sha256(const void *data,unsigned bytes,void *digest) {
     return d2_sys(D2_CRYPTO,(int)(__UINTPTR_TYPE__)&req);
 }
 
-/* Успех только при результате 1 */
+/* Only 1 means success. */
 static inline int d2_ed25519_verify(const void *key,const void *data,unsigned bytes,const void *sig) {
     d2_crypto_request req={2,(unsigned)(__UINTPTR_TYPE__)data,bytes,
                            (unsigned)(__UINTPTR_TYPE__)key,(unsigned)(__UINTPTR_TYPE__)sig};

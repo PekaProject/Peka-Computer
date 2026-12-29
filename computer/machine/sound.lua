@@ -1,4 +1,4 @@
--- Номера сэмплов и голосов локальны для ПК. Номер источника хоста гостю не выдаём
+-- Sample and voice IDs are local to the machine. Keep host handles private.
 local Sound={}
 Sound.__index=Sound
 local MAX_VOICES=32
@@ -35,7 +35,7 @@ function Sound:stopAll()
     end
 end
 
--- Пауза игрока и закрытие экрана независимы
+-- Pausing playback and hiding the screen are independent.
 function Sound:suspend()
     if self.suspended then return end
     self.suspended=true
@@ -74,8 +74,7 @@ local function music(fm,out,volume,pending)
             queue={data},bytes=#data}
 end
 
--- Пока ПК не слышен, достаточно принять партитуру. Даже первый блок
--- синтезируем только после подключения выхода
+-- Keep the score while muted. Defer even the first block until an output is attached.
 local function startMusic(self,fm,volume,pending)
     if self.suspended then
         return {fm=fm,slot=fm.slot,loop=fm.loop,paused=false,pending=pending}
@@ -119,7 +118,7 @@ local function track(self,port,arg,cpu)
         if not out.track then return -1 end
         if arg<0 or arg>131071 then return -2 end
         local slot,loop=arg%65536,arg>=65536
-        -- При отсутствии ресурса прежняя дорожка продолжает играть
+        -- A missing resource leaves the current track playing.
         local id=out.track(slot,self.volume*self.gain,loop)
         if not id or id<=0 then return -1 end
         if song and song.id then out.stop(song.id) end
@@ -152,7 +151,7 @@ local function track(self,port,arg,cpu)
     return 0
 end
 
--- Глубина очереди задаётся в стереопарах. При задержке кадра догоняем только один блок
+-- Count stereo frames. Catch up at most one block after a delay.
 function Sound:update()
     local song=self.song
     if not song or not song.fm or song.paused or self.suspended then return end
@@ -169,7 +168,7 @@ function Sound:update()
     if need>=fm.rate/25 then
         local data=fm:render(math.min(need,fm.rate/5))
         song.feed(data)
-        -- Держим ссылки на ещё не прозвучавшие блоки. Склейка нужна только при сохранении
+        -- Keep unplayed blocks separate until suspend.
         local q=song.queue
         q[#q+1]=data
         song.bytes=song.bytes+#data
@@ -184,7 +183,7 @@ local function word(s,i)
     return a+256*b+65536*c+16777216*d
 end
 
--- Один поток стереопар на плату. Очередь принадлежит звуковому выходу
+-- One stereo stream per board. The output owns the queue.
 local function pcm(self,cpu,arg)
     local out=self.output
     if not (out.pcm and out.time) then return -1 end
@@ -234,7 +233,7 @@ local function loadSample(self,cpu,arg)
     return 0
 end
 
--- Общая ручка колонок не меняет ни панораму, ни уровни, выставленные гостем
+-- Master volume preserves guest levels and pan.
 function Sound:setGain(gain)
     self.external=gain
     gain=gain*self.master/100
@@ -253,8 +252,7 @@ local function params(arg,gain)
     return math.floor(arg/65536)%256/255*gain,2^((math.floor(arg/16777216)%256-128)/64)
 end
 
--- Только активный ПК читает один блок за кадр. VoxelCore повторно отдаёт
--- начало того же блока, если вызвать fetch дважды за кадр
+-- Fetch at most once per frame on the active machine. Some hosts return the same samples twice.
 local function fail(c,code)
     c.error,c.token,c.buffer=code,nil,""
     return code
@@ -272,7 +270,7 @@ function Sound:inputFrame(active)
     end
     local ok,s=pcall(input.fetch,c.token)
     if not ok or not s then fail(c,-5); return end
-    -- Содержимое буфера до подтверждения не передаём программе
+    -- Wait for confirmation before exposing captured samples to the guest.
     if c.flush then c.flush=nil; return end
     local bytes=#s-#s%c.stride
     if bytes==0 then return end
@@ -389,7 +387,7 @@ end
 
 function Sound:save(w)
     w:d(self.volume)
-    -- В старшем слове хранится ослабление в процентах. Ноль даёт полную громкость
+    -- The upper word is attenuation in percent. Zero means full volume.
     w:u(self.last+(100-self.master)*65536)
     for slot=0,255 do
         local sample=self.bank[slot]
@@ -438,7 +436,7 @@ function Sound:readState(r)
     return state
 end
 
--- Короткие эффекты прекращаются, как при обычной паузе. Источники хоста создаются заново
+-- Short effects stop on pause. Recreate host sources on resume.
 function Sound:restore(state)
     self.master=state.master
     self:setGain(self.external)

@@ -3,7 +3,7 @@
 
 #include <d2_process.h>
 
-/* Порт 37. Версия 1 */
+/* Port 37, version 1 */
 enum {
     D2N_INFO=1, D2N_PEER, D2N_LOOKUP, D2N_LISTEN, D2N_CONNECT, D2N_UDP, D2N_ACCEPT,
     D2N_WRITE, D2N_READ, D2N_SENDTO, D2N_RECVFROM, D2N_ADDRESS, D2N_CLOSE,
@@ -14,7 +14,7 @@ enum {
 enum {
     D2_NET_IN=1, D2_NET_OUT=2, D2_NET_READY=4, D2_NET_ASK=8,
     D2_NET_LINK=1, D2_NET_GATEWAY=2, D2_NET_CONFLICT=4, D2_NET_OVERLOAD=8, D2_NET_ROUTES=16,
-    D2_NET_SERVING=32, /* Фоновый ПК обслуживает активного соседа по LAN */
+    D2_NET_SERVING=32, /* A background machine serving an active LAN peer. */
     D2_NET_WIFI=64,
     D2_NET_LOCAL_ONLY=128, D2_NET_CATALOG_ONLY=256, D2_NET_OFFICIAL_ONLY=512,
     D2_NET_NO_UPDATES=D2_NET_LOCAL_ONLY|D2_NET_CATALOG_ONLY,
@@ -39,7 +39,7 @@ typedef struct {
     unsigned char data[D2_NET_MTU];
 } d2_datagram;
 
-/* Только загрузочная программа и ядро могут задавать владельца сокета */
+/* Only the boot program and kernel may assign socket owners. */
 static inline int d2_nic(d2_call *request,unsigned owner) {
     request->op=owner;
     return d2_sys(D2_NET,(int)(__UINTPTR_TYPE__)request);

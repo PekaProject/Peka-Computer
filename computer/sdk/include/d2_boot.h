@@ -12,7 +12,7 @@ typedef struct {
     d2_u32 magic, version, first, bytes, checksum, reserved[123];
 } d2_boot_record;
 
-/* Длина программы в байтах, смещение от начала носителя в секторах */
+/* Length in bytes, offset from the start of the disk in sectors. */
 static inline int d2_read_boot_record(const d2_device *d, d2_boot_record *record) {
     if (!d->value) return D2_NO_MEDIA;
     int n=d2_disk_read(d,0,1,record);

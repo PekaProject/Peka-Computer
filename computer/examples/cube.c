@@ -1,5 +1,4 @@
-/* Три пары граней на одной текстуре. Порядок треугольников произвольный,
-   видимость каждого пикселя решает буфер глубины */
+/* Face pairs share a texture. Depth testing makes draw order irrelevant. */
 #include <d2_raster.h>
 #include <math.h>
 #include <string.h>

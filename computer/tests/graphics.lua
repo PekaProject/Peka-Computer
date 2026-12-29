@@ -98,7 +98,7 @@ return function(lab)
     ok(1,1,-1,-1,80,25,1024,240,256,1)
     assert(pc.card[1].frames==2 and pc.frame==primary)
     assert(request(1,1,0,0,80,25,324000,240,256,1)==-2 and pc:output(1)==cells)
-    -- У символа из ПЗУ и у локального одна высота, но свои атрибуты каждой ячейки
+    -- ROM and custom glyphs share the same height but retain their cell attributes.
     local grid=pack(0x200000,0,0x459acf,0x153025)..pack(0x2500,0,0x1000001,0)
         ..pack(0x200000,0x301,0x400ff00,0):rep(1998)
     cpu:write(1024,grid)
@@ -110,7 +110,7 @@ return function(lab)
     assert(cells:sub(rule,rule+31)==word(red):rep(8))
     ok(14,1,-1,-1,80,25,1024,240,256,1)
     assert(pc.card[1].frames==3 and pc.frame==primary)
-    -- После снятия курсора должен открыться исходный пиксель VRAM
+    -- Hiding the cursor should reveal the original VRAM pixel.
     local function attach()
         pc.box={inv=1,parts=lab.hardware.factory}
         pc.hardware=lab.hardware.configure(pc.box.parts)

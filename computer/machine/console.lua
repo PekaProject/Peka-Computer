@@ -1,4 +1,4 @@
--- У локального шрифта своя таблица Unicode. Управляющие коды в терминал хоста не выводим
+-- Use the font's Unicode map and keep control codes out of the host terminal.
 local function symbol(n)
     if n<32 or n>=127 and n<160 then return " " end
     if n>0x10ffff or n>=0xd800 and n<=0xdfff then n=0xfffd end

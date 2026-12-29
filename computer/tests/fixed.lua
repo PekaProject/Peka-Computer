@@ -1,5 +1,5 @@
--- Порт 45 получает только регистры и адреса задачи. Проверяем его через sys,
--- включая частичное исполнение, недоверенные дескрипторы и стоимость.
+-- Exercise port 45 through SYS, including partial runs, invalid descriptors and instruction
+-- accounting.
 return function(lab)
     local function pack(...)
         local t={}
@@ -47,7 +47,7 @@ return function(lab)
         reset()
     end
     local function abc(op,a,b,c) return op+a*64+b*8388608+c*16384 end
-    -- Две константы, умножение 16.16, деление и выход до чужой команды.
+    -- Stop after 16.16 multiplication and division, before the unsupported opcode.
     cpu:write(k,pack(-98304,3,81920,3))
     cpu:write(code,pack(1,1+64+16384,abc(15,2,0,1),abc(16,3,2,1),63))
     for _,offset in ipairs({0,1}) do
@@ -68,7 +68,7 @@ return function(lab)
         assert(command(q)==0)
         reset()
     end
-    -- Циклическая цепочка хеша и испорченные ссылки на узел.
+    -- Circular hash chain and broken node links.
     local obj,node=20000,21000
     cpu:write(code,pack(abc(7,1,0,256),63))
     cpu:write(base,pack(obj,69,123,3))
@@ -80,7 +80,7 @@ return function(lab)
     end
     cpu:write(node,pack(456,3,65536,3,0))
     assert(command(q)==1 and cpu:read(base+8,8)==pack(456,3))
-    -- Функцию определяет привязка. Неверный адрес состояния не сдвигает генератор.
+    -- An invalid state address must not advance the generator.
     reset()
     cpu:write(code,pack(abc(42,0,1,2),63))
     cpu:write(base,pack(1,22))
@@ -90,7 +90,7 @@ return function(lab)
     cpu:write(q+52,pack(cpu.size-4))
     cpu:write(cpu.size-4,pack(1))
     assert(command(q)==1 and cpu:read(cpu.size-4,4)==pack(270369) and cpu:read(base,8)==pack(4,3))
-    -- REMAP с одним числом оставляет палитру и PC интерпретатору.
+    -- One-argument REMAP must leave both the palette and PC to the interpreter.
     reset()
     local surface,palette=24000,24100
     cpu:write(q+32,pack(surface))

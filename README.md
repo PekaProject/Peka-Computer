@@ -1,15 +1,17 @@
-# Peka Computer
+<h1 align="center">Peka Computer</h1>
 
-Плата M1 соединяет [процессор D2](https://github.com/PekaProject/D2) с памятью, видео, звуком, накопителями и сетью. Прошивка загружает ядро с диска. В комплекте есть небольшое ядро, которое запускает программу и разрешает ей записать символ в последовательный порт.
+<p align="center">English · <a href="README.ru.md">Русский</a></p>
 
-## Первый запуск
+The M1 motherboard connects a [D2 processor](https://github.com/PekaProject/D2) to memory, storage, graphics, sound and a network. Its BIOS can boot any disk that follows the [D2B1 boot protocol](docs/KERNEL.md).
 
-Нужны Git, Python 3.10+, Task, CMake 3.20+, C++17, LLVM и Clang 21, LuaJIT 2.1.
+## Booting your first kernel
 
 ```sh
 task test:kernel
 ```
 
-Команда скачает версию D2 из [peka.lock](peka.lock), соберёт BIOS и пример в [computer/examples/kernel](computer/examples/kernel) и проверит результат. Для запуска с собственным диском есть [Standalone](https://github.com/PekaProject/Standalone).
+This builds the BIOS and a [small kernel](computer/examples/kernel). The kernel loads a second program from disk and gives it access to the serial port. [The test](computer/tests/kernel.lua) expects that program to write `K`.
 
-[Подключение к хосту](computer/README.md) · [BIOS](docs/BIOS.md) · [Устройства](docs/DEVICES.md) · [ABI](docs/ABI.md)
+You'll need Git, Python 3.10+, [Task](https://taskfile.dev/), LuaJIT 2.1 and the [D2 toolchain](https://github.com/PekaProject/D2/blob/main/docs/D2CC.md). Task fetches the D2 revision in [peka.lock](peka.lock).
+
+[Embedding the M1](computer/README.md) · [BIOS](docs/BIOS.md) · [Devices](docs/DEVICES.md) · [ABI](docs/ABI.md) · [License](LICENSE)

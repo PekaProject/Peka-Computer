@@ -1,4 +1,4 @@
--- Разрешения принадлежат игроку. Гость не задаёт вид запроса и его подпись раздельно
+-- Derive the permission prompt from the request itself. The guest can't label it separately.
 local G={}
 G.__index=G
 local methods={GET=true,HEAD=true,POST=true,PUT=true,PATCH=true,DELETE=true,OPTIONS=true}
@@ -135,7 +135,7 @@ function G:decide(key,id,yes,now)
 end
 
 function G:revoke(key,id,active)
-    -- После смены сети нельзя подтвердить оставшийся на экране старый запрос
+    -- Discard stale prompts when switching networks.
     if not id then
         for s in pairs(active) do
             if s.gateway==key and s.approval then s:fail(-13) end

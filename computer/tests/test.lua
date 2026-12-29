@@ -207,7 +207,7 @@ return function(lab)
     for _,len in ipairs({1,63,64,65,127,256,257}) do
         check("заполнение",counted,{len,0,-13},256,{10000},nil,nil,{"auto"})
     end
-    -- Частичные кванты, перекрытия и последний прочитанный регистр
+    -- Partial slices, overlaps and the last load result.
     for _,step in ipairs({2,4}) do
         local width=step*8
         for _,value in ipairs({0,-1,-2139062144,0x12345678,0x4141,0x41414141}) do

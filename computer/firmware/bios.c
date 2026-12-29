@@ -1,4 +1,4 @@
-/* Выбор носителя и настройки загрузки выполняются в госте D2IR */
+/* The firmware owns boot selection and settings. */
 #include "d2_boot.h"
 #include "screen.h"
 
@@ -18,7 +18,7 @@ static void inspect(drive *slot) {
     slot->status=slot->device.handle?d2_read_boot_record(&slot->device,&slot->record):MISSING;
 }
 
-/* После замены дисковода тот же номер в таблице может занять второй HDD */
+/* A second hard drive can take the old floppy drive's index. */
 static int scan(int initial) {
     d2_device d, found[2]={{0}};
     unsigned extra=0;
@@ -164,7 +164,7 @@ static void setup(int settings,int focus,int error) {
     present();
 }
 
-/* Области нажатий знает только прошивка. Хост передаёт координаты пикселя */
+/* Only the firmware knows the hit boxes. The host supplies pixel coordinates. */
 static unsigned click(int *focus,int logo) {
     d2_mouse_event e;
     if (d2_mouse(&e)!=1) return 0;
@@ -207,7 +207,6 @@ static int boot(int selected) {
     return d2_sys(D2_BOOT,(int)(__UINTPTR_TYPE__)request);
 }
 
-/* Заставка принадлежит плате. Её можно пропустить или сразу остановить запуск */
 static void splash(void) {
     static const d2_u8 mark[4][7]={
         {62,51,51,62,48,48,48},{0,0,30,51,63,48,31},
@@ -263,7 +262,7 @@ int main(void) {
                     d2_sleep_ms(20);
                     continue;
                 }
-                /* Если выбирать нечего, второй таймер после логотипа не нужен */
+                /* Skip the second countdown when there's only one boot choice. */
                 if (!slots[selected].status && ((settings&SKIP_MENU) || slots[1-selected].status))
                     pressed=D2_KEY_ENTER;
             }

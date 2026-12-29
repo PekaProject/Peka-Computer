@@ -1,5 +1,5 @@
--- Матрица 3x4 в порядке строк. Координаты текстуры и атрибуты за пределами
--- d2_fixed_vertex сохраняются. Пока не проверена вся группа, пишем только в кэш
+-- Row-major 3x4 matrix. Preserve UVs and trailing vertex attributes. Stage all writes until the
+-- entire batch is valid.
 local Float=require("vm.float")
 local mem=require("machine.raster_memory")
 local word,put,range,overlap=mem.word,mem.put,mem.range,mem.overlap

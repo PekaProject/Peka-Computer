@@ -1,4 +1,4 @@
--- Настоящая прошивка, управляемое время и носители в памяти
+-- Real firmware with a controlled clock and memory-backed disks.
 return function(lab)
     local Disk=lab.sectors
     local vm=lab.vm
@@ -53,7 +53,7 @@ return function(lab)
         return "D2B1"..word(1)..word(2)..word(#program)..word(Disk.adler(program))
             ..string.rep("\0",1024-20)..program
     end
-    -- Второй ПК подхватывает незавершённую загрузку, даже если первый выключен.
+    -- The second machine can finish a shared load after the first shuts down.
     local loads=0
     local function loading(id)
         local pc=start(id)
@@ -89,12 +89,12 @@ return function(lab)
     local integrated=start("integrated",floppy,nil,nil,upgrade)
     menuKey(integrated,2^30)
     assert(integrated.frame~=splash and integrated.frame~=post,"POST не отличает встроенное видео M1")
-    -- Меняем только носитель. Строка POST должна отражать реальную ёмкость
+    -- Swap only the disk. POST should report the new capacity.
     local seen={}
     for _,n in ipairs({2880,32768,65536,0}) do
         if n~=2880 then
             integrated.bus:replace(n>0 and disk("",n) or nil)
-            now=now+.16 -- BIOS опрашивает накопители раз в 150 мс
+            now=now+.16 -- The BIOS polls drives every 150 ms.
             menu(integrated)
         end
         local row=integrated.frame:sub(186*640*4+1,202*640*4)
@@ -140,7 +140,7 @@ return function(lab)
     menu(cfg)
     assert(cfg.frame:sub(1,4)==blue and cfg.inputMode==3,"F2 должен работать при отключённом меню")
     pool:remove("settings")
-    -- Короткий F10 до первого кадра должен остановить и быстрый старт
+    -- A tap of F10 before the first frame must interrupt fast boot too.
     cfg=start("settings",floppy,nil,savedFlags)
     cfg:keyboard(2^30)
     cfg:keyboard(0)
@@ -218,7 +218,7 @@ return function(lab)
     pool:clear()
     lab.record("Восстановление","Пустой носитель, границы, сумма, D2IR, ОЗУ, квота, извлечение и повтор с HDD")
 
-    -- Установка из запущенной диагностики на чистый диск, обрыв и повтор
+    -- Interrupt and retry installation from diagnostics onto a blank disk.
     local files={}
     local store={fresh=true,read=function(name) return files[name] end}
     store.write=function(name,data)

@@ -1,4 +1,4 @@
--- Двоичный поток снимка. Границы чтения проверяются до выделения памяти
+-- Check snapshot bounds before allocating memory.
 local Float=require("vm.float")
 local Disk=require("machine.sectors")
 local A={limit=128*1024*1024}
@@ -26,8 +26,7 @@ function A.sum(s,n,yield)
     return sum
 end
 
--- Загрузочные диски используют Adler-32. Для снимков хост может передать
--- встроенную CRC32 с тем же результатом, что и у отдельного Peka Computer
+-- Boot disks use Adler-32. Hosts may supply a native CRC32 for snapshots.
 local crcTable={}
 local function crc32(s)
     local xor,shr,band=bit.bxor,bit.rshift,bit.band
@@ -70,7 +69,7 @@ end
 function A.reader(s,yield,checksum)
     assert(type(s)=="string" and #s>=8 and #s<=A.limit,"Неверный размер снимка")
     local length=#s-4
-    -- У CRC32 с дописанной суммой в little-endian остаток постоянный
+    -- Appending a CRC32 in little-endian order leaves a fixed residue.
     assert((checksum or crc32)(s)==0x2144df1c,"Нарушена контрольная сумма снимка")
     return setmetatable({s=s,i=1,last=length,yield=yield},Reader)
 end
@@ -106,14 +105,14 @@ end
 function Reader:str(max) return self:raw(self:u(max)) end
 function Reader:finish() assert(self.i==self.last+1,"Лишние данные в снимке") end
 
--- В каждой области свой словарь. Номер ссылается только на уже прочитанные
--- байты. Для кадра выгоднее короткие полосы по 64 пикселя, для ОЗУ - 4 КиБ.
+-- Each region has its own dictionary of earlier bytes. Use 64-pixel strips for frames and 4 KiB
+-- pages for RAM.
 local block=65536
 local blank=string.rep("\0",block)
 local middle=blank:sub(1,2048)
 local quarter=blank:sub(1,1024)
 
--- У разреженной страницы данные могут быть с обоих краёв
+-- A sparse page can have data at both ends.
 local function edge(bytes,first)
     if bytes==quarter then return "" end
     local n=64

@@ -1,91 +1,79 @@
-# Устройства Peka
+# M1 devices
 
-Чтобы прочитать данные с устройства, программа выполняет `sys` с номером порта и одним аргументом `i32`. Если данных больше, в аргументе передаётся адрес буфера в ОЗУ программы. [Справочник ABI](ABI.md#устройства) описывает параметры каждого порта.
+English · [Русский](ru/DEVICES.md)
 
-Пока VM в состоянии `wait`, [компьютер](../computer/machine/computer.lua) проверяет запрос и вызывает обработчик устройства. Результат тоже занимает один `i32`. Неизвестный или недоступный порт возвращает -1. Ошибка в аргументах обычно даёт -2.
+A guest issues `sys` with a port number and one i32 argument. For larger transfers the argument points to a buffer in guest RAM. The [ABI reference](ABI.md#devices) lists each port.
 
-Только адаптер хоста работает с файлами, источниками OpenAL и объектами VoxelCore. Например, чтобы прочитать ресурс, программе нужен его номер в таблице хоста.
+While the VM waits, the [computer](../computer/machine/computer.lua) validates the request and runs the device handler. Results fit in one i32. Unknown or unavailable ports return -1. Invalid arguments usually return -2.
 
-| Устройство | Состояние одного ПК | Работа хоста |
+Only the host opens files and audio sources. A guest requests a resource by its number in the host table.
+
+| Device | Per-machine state | Host responsibility |
 | --- | --- | --- |
-| Последовательный порт | Последние 1024 байта | Забрать текст |
-| Часы и ожидание | Накопленное активное время и срок пробуждения | Дать монотонное время и отдельный источник UTC, вернуть управление до нужного срока |
-| Клавиатура | Текущая маска, очередь изменений, [текстовый ввод](../computer/machine/text.lua) | Сопоставить клавиши, принять UTF-8 и управляющие символы |
-| [Мышь](../computer/machine/pointer.lua) | Режим и очередь до 32 событий | Передать координаты клика или смещение захваченной мыши |
-| [Сетевой адаптер M1](https://github.com/PekaProject/VoxelCore/blob/main/docs/NETWORK.md) | Адрес, линия и очереди до 64 КиБ на локальный сокет | Порт 37 передаёт поток или дейтаграмму, ждёт готовности и запрашивает доступ через роутер |
-| [ПЗУ шрифта M1](GRAPHICS.md#текст-и-пзу-шрифта) | Доступно на обеих видеокартах. Одна таблица Unicode на хост | Порт 38 читает код и возвращает готовую маску по запросу процесса |
-| [Питание](KERNEL.md#порты-ядра) | Нажатие Power, запрос выключения или перезапуска | Через порт 39 ядро забирает нажатие и после сохранения данных останавливает ПК или возвращает управление BIOS |
-| [Ресурсы](../computer/machine/resources.lua) | Таблица номеров и незавершённое чтение | Подключить неизменяемые данные |
-| [Шина](../computer/machine/bus.lua) и [накопители](../computer/machine/sectors.lua) | Дескрипторы, поколение носителя, индекс записанных страниц | Хранить страницы мира и проверять право записи |
-| [USB](https://github.com/PekaProject/VoxelCore/blob/main/docs/USB.md) | Два разъёма, события шины и сообщения подключённых устройств | Связать предмет с обработчиком. Для Shared USB открыть папку мира |
-| [D2 Graphics](GRAPHICS.md) | Выходы, размеры, палитра, видеопамять, спрайты, указатель и последний снимок RGBA | Связать блоки с выходом. Передать изменившийся кадр в общий Canvas |
-| [Ускоритель 3D](RASTER.md) | Временные массивы, выполняемая команда и остаток её стоимости | Выделить долю времени этому ПК. Кадр публикуется обычными средствами видео |
-| [Звуковая карта](../computer/machine/sound.lua) | Сэмплы, голоса, состояние одной музыкальной дорожки | Запустить, изменить или остановить воспроизведение |
+| Serial | Last 1024 bytes | Consume text |
+| Clocks and sleep | Active time and wake deadline | Supply monotonic time and UTC separately. Yield until the deadline |
+| Keyboard | Current mask, changes and [text input](../computer/machine/text.lua) | Map keys and deliver UTF-8 and control characters |
+| [Mouse](../computer/machine/pointer.lua) | Mode and up to 32 events | Report clicks or relative motion |
+| [Network adapter](ABI.md#network-adapter) | Address, link and queues up to 64 KiB per local socket | Handle streams, datagrams, waits and access requests on port 37 |
+| [Font ROM](GRAPHICS.md#text-and-font-rom) | Available to both graphics devices with a shared host Unicode table | Return a glyph mask on port 38 |
+| [Power](KERNEL.md#kernel-ports) | Pending press, shutdown or restart | Handle port 39 and stop or restart after the kernel saves its data |
+| [Resources](../computer/machine/resources.lua) | ID table and pending read | Attach immutable data |
+| [Bus](../computer/machine/bus.lua) and [storage](../computer/machine/sectors.lua) | Handles, media generations and page index | Persist pages and enforce write access |
+| [USB](../computer/README.md#usb) | Two ports, events and device messages | Attach handlers or open a Shared USB folder |
+| [D2 Graphics](GRAPHICS.md) | Outputs, dimensions, palette, video RAM, sprites, pointer and last RGBA frame | Map displays to outputs and present changed frames |
+| [3D accelerator](RASTER.md) | Scratch buffers, current command and remaining cost | Allocate time. The normal video path presents frames |
+| [Sound card](../computer/machine/sound.lua) | Samples, voices and one music channel | Start, adjust or stop playback |
 
-[Пул](../computer/machine/pool.lua) делит между ПК проверенный код. Устройства, память, состояние инструкций и права на ресурсы принадлежат конкретному ПК. Номер голоса, полученный в одном экземпляре, не даёт доступа к источнику другого. Хост может дать нескольким ПК один ресурс для чтения.
+The [pool](../computer/machine/pool.lua) shares verified code. Devices, memory, execution state and resource permissions belong to each machine. A voice ID from one computer cannot control another. Hosts may share read-only resources.
 
-## Лимиты и фоновая работа
+## Limits and background work
 
-Адреса в ОЗУ начинаются с нуля, порядок байтов little-endian. Модель ПК проверяет весь диапазон до копирования. Если устройство будет читать данные после возобновления программы, оно делает собственную копию.
+RAM is zero-based and little-endian. Check the entire range before copying. Devices that need data after the guest resumes must keep their own copy.
 
-За один вызов `computer:run` разрешено до 64 обращений. Чтение ресурса можно прервать между квантами. На единицу работы приходится 64 байта. Передача кадра и загрузка одного сэмпла неделимы. Время на Canvas и звук учитывается отдельно от числа выполненных команд.
+One `computer:run` accepts up to 64 device calls. A resource read can span slices at 64 bytes per unit. A frame transfer or a single sample upload is indivisible. Account for presentation and audio time separately from instructions.
 
-Когда игрок закрывает экран, хост освобождает клавиши и мышь. Продолжит ли работать программа, зависит от [настройки фона](https://github.com/PekaProject/VoxelCore/blob/main/docs/ASSEMBLY.md#что-происходит-с-питанием).
+Release keys and mouse buttons on focus loss. The host chooses how to schedule background work.
 
-## Колонки и звуки корпуса
+## Indexed video
 
-При открытом экране стереопанорама сохраняется. В мире DM 140 и LM 200 воспроизводят звук через встроенные динамики. При подключении внешних стереопанелей звук идёт через ближайшую включённую панель. Если все они выключены, ПК молчит. Регулятор VOL меняет общий уровень программ у игрока и сохраняет уровни гостя. Громкость полная до двух блоков и линейно снижается до нуля на расстоянии 12 блоков. Число мониторов и панелей не увеличивает число синтезаторов.
+Port 8 copies 256 RGB entries. Port 9 checks all 64,000 indices. The [converter](../computer/machine/indexed.lua) reuses one RGBA buffer but publishes an independent snapshot. Once the call returns, the guest can edit the frame and palette.
 
-Без слышимого выхода в фоне короткие эффекты прекращаются, воспроизведение музыки приостанавливается. Порты карты продолжают принимать сэмплы, партитуры и команды управления музыкой. Новая партитура FM хранится без запущенного потока до появления слушателя. При восстановлении ПК сохраняется и отдельная пауза, которую выставил гость.
+Port 26 accepts all [video modes](GRAPHICS.md). An INDEX8 request includes its own palette, independent of port 8. See [frame formats](ABI.md#video-and-input).
 
-[Механика](https://github.com/PekaProject/VoxelCore/blob/main/platforms/voxelcore/peka/modules/mechanics.lua) использует 17 коротких звуков на основе [записей CC0](https://github.com/PekaProject/VoxelCore/blob/main/platforms/voxelcore/peka/licenses/MECHANICS.md) и сигнала POST. Выключатели, вентиляторы и накопители слышны без звуковой карты. Зациклен только вентилятор. Громкость нарастает при запуске, у T40 она ниже, чем у D2. Настройка `mechanicsVolume` в [config.lua](https://github.com/PekaProject/VoxelCore/blob/main/platforms/voxelcore/peka/modules/config.lua) задаёт уровень от 0 до 100 для механики. Регулятор VOL меняет громкость программ.
+## Sound card
 
-Раз в 150 мс адаптер выбирает четыре ближайших работающих корпуса в пределах 12 блоков. Общий множитель громкости равен единице, делённой на квадратный корень из числа выбранных ПК. За интервал опроса контроллер запоминает наибольшее перемещение головки HDD. От 128 секторов используются две записи длинного хода, для остальных перемещений две коротких. Между звуками дисковода проходит не менее 650 мс. Активность HDD, дисковода и сети видна по индикаторам независимо от громкости.
+D2 PCM supports effects and a stereo stream. D2 Sound FM adds synthesis and is part of the factory configuration. A host profile can disable sound with `sound=false` or map track numbers to approved resources with `tracks`. Query `D2_AUDIO_CAPS` before playback.
 
-## Индексный видеорежим
+A card holds up to 256 mono PCM8 samples, 64 KiB each and 2 MiB in total. The host loads a sample once and reuses it. Each of the 32 voices has its own ID, volume, pitch and pan. The guest can query a voice's status by its opaque ID. Setting the same value again leaves the mixer alone.
 
-Порт 8 принимает копию палитры из 256 цветов RGB. Порт 9 проверяет диапазон всех 64 000 индексов. [Видеокарта](../computer/machine/indexed.lua) берёт индексы из ОЗУ и заполняет один и тот же промежуточный буфер RGBA. Для Canvas сохраняется независимый снимок. После возврата из порта гость может менять палитру и кадр, предыдущий снимок при этом сохраняется.
+The independent music channel plays either an FM score from guest memory or a host-approved stream. Both use the same volume, pause and loop controls. Removing the machine stops all sources.
 
-Порт 26 поддерживает все девять разрешений [видеокарты](GRAPHICS.md). При INDEX8 он принимает палитру в том же запросе, сохраняя независимость от порта 8. [Описание кадра и форматов](ABI.md#видео-и-ввод).
+## PCM input
 
-## Звуковая карта
+D2 PCM and D2 Sound FM report `D2_AUDIO_INPUT` when the host supplies input. Request access each time you open it.
 
-При включении ПК адаптер подключает установленную карту, если движок предоставляет аудиовыход. D2 PCM поддерживает эффекты и стереопоток, D2 Sound FM добавляет синтез. Заводской комплект включает D2 Sound FM. Хост может отключить её через профиль с `sound=false`. Для необязательного воспроизведения готовых файлов он может задать таблицу `tracks`, где числовым ключам соответствуют разрешённые пути VoxelCore. Программа запрашивает доступные функции через `D2_AUDIO_CAPS` перед началом воспроизведения.
+1. Call `d2_capture_open()` on user action. While `d2_capture_rate()` returns zero, yield between polls.
+2. Read `d2_capture_channels()`. Each frame has one or two signed little-endian 16-bit samples. Stereo is interleaved.
+3. Pass the buffer and its capacity in frames to `d2_capture_read(samples, frames)`. Zero means no new data yet. A request and the queue each hold at most 32 KiB. Overflow drops the oldest frames. `d2_capture_lost()` counts losses since opening.
+4. Call `d2_capture_close()` even on failure.
 
-Для коротких эффектов ПК принимает до 256 монофонических PCM8-сэмплов суммарным размером до 2 МиБ. Один сэмпл занимает до 64 КиБ. Хост создаёт статический звук при загрузке, затем переиспользует его при каждом запуске. Каждый из 32 одновременных голосов имеет свой номер, громкость, высоту и панораму. Гость получает непрозрачный номер и проверяет, закончился ли звук. Изменение уже установленного параметра не вызывает повторную настройку микшера.
+Port 40 reports missing input or card access (-1), invalid buffer (-2), device failure (-5), denial or timeout (-13) and an existing owner (-16).
 
-[Адаптер VoxelCore](https://github.com/PekaProject/VoxelCore/blob/main/platforms/voxelcore/peka/modules/speaker.lua) размещает моноисточник на единичной полуокружности перед слушателем. Центр соответствует направлению вперёд. Смещение влево и вправо сохраняет расстояние. Баланс не зависит от того, куда смотрит игрок в мире VoxelCore. Для стереодорожки сохраняются оба канала исходного файла.
+## Stereo stream
 
-Музыкальный канал работает независимо от голосов эффектов. На нём можно запустить FM-партитуру из памяти гостя или существующий поток, разрешённый хостом. Громкость, пауза и повтор общие. В фоне звук зависит от [режима ПК и расстояния до слушателя](#колонки-и-звуки-корпуса). Удаление ПК останавливает все источники.
+Programs with their own mixer can send pairs of S16LE samples through [port 35](ABI.md). Each card has one quarter-second queue independent of FM and effects. Reset, stop and inaudible mode release the output. After restore the guest continues with its next block.
 
-## Вход PCM
+## Real-time synthesis
 
-D2 PCM и D2 Sound FM объявляют `D2_AUDIO_INPUT`, когда доступен интерфейс VoxelCore. Оконная программа берёт карту через `d2_audio_acquire()`. Пример есть в [осциллографе](https://github.com/PekaProject/PekOS/blob/main/system/os/apps/demo/src/scope.c). Для открытия нужен активный ПК и согласие игрока. Повторный запуск требует нового разрешения.
+[Port 21](ABI.md) validates and copies a bank and events. The guest may free the source memory immediately. The card works entirely with guest data. A host can disable this feature with `fm=false`.
 
-1. Вызовите `d2_capture_open()` по действию игрока. Пока частота равна 0, уступайте процессор и опрашивайте `d2_capture_rate()`. Движок может не сообщить об отказе. Через 30 секунд запрос истечёт
-2. Узнайте число каналов через `d2_capture_channels()`. Кадр содержит один или два знаковых 16-битных отсчёта little-endian. Для стерео каналы идут по очереди
-3. Передайте буфер и его ёмкость в кадрах в `d2_capture_read(samples,frames)`. Ноль означает, что новых данных пока нет. Очередь и один запрос ограничены 32 КиБ. При переполнении вытесняются старые кадры. Счётчик `d2_capture_lost()` показывает потери с открытия
-4. Завершите захват вызовом `d2_capture_close()`. В оконной программе освободите карту через `d2_audio_release()`, в том числе при ошибке
+The [synthesizer](../computer/machine/fm.lua) has 32 two-operator voices. A layered instrument takes two. A new voice replaces a released voice first, then the oldest. The card supports serial and additive connections, feedback, four waveforms, envelopes, vibrato, tremolo, sustain, pitch bend and panning. It approximates OPL levels and envelopes.
 
-Коды ошибок порта 40 включают -1 при отсутствии функции или права на карту, -2 при неверном буфере, -5 при сбое устройства, -13 при отсутствии разрешения или истечении времени и -16 при другом владельце.
+Call `card:update()` regularly, even while the guest sleeps. The synthesizer targets about 200 ms of stereo PCM16 at 22,400 Hz, or 17,920 bytes plus mixer tables and buffers. It refills after 40 ms of playback. A long pause on the host thread can cause gaps. Pause and volume act on the source. Looping rereads the events from memory. The PCM buffer size stays constant for longer tracks.
 
-Для Lua доступны `d2.mic_open()`, `d2.mic_info()` (частота, каналы, потери), `d2.mic_read(n)` (строка байтов для 1-4096 кадров или код ошибки) и `d2.mic_close()`. Пустая строка означает ожидание данных.
+## Connecting an audio backend
 
-## Стереопоток
-
-Программы с собственным микшером могут передавать пары отсчётов через [порт 35](ABI.md). Формат S16LE, очередь на четверть секунды. Один поток на карту, отдельно от FM и голосов эффектов. Выход освобождается при сбросе, остановке и переходе в неслышимый режим. После восстановления гость продолжает со следующего блока.
-
-## Синтез в реальном времени
-
-Гость передаёт через [порт 21](ABI.md) банк и список событий текущей композиции. После проверки карта копирует их, поэтому программа может сразу освободить исходную память. Данные не зависят от файловой системы хоста. Карта не знает о MUS, WAD или названиях игр. Использование синтеза можно отключить в профиле через `fm=false`.
-
-[Синтезатор](../computer/machine/fm.lua) поддерживает до 32 одновременных двухоператорных голосов. Двухслойный тембр занимает два голоса. При переполнении первым вытесняется отпущенный голос, затем самый старый. Реализованы последовательное и аддитивное соединения, обратная связь, четыре формы волны, огибающие, вибрато, тремоло, педаль, изгиб высоты и панорама. Это программный FM с приближёнными огибающими и уровнями OPL. Побитовая эмуляция Yamaha OPL2/OPL3 не реализована.
-
-Адаптер вызывает `card:update()` перед исполнением гостя в каждом кадре HUD, в том числе при ожидании игрового тика. По позиции источника синтезатор поддерживает запас около 200 мс стерео PCM16 на частоте 22 400 Гц, до 17 920 байт готовых отсчётов плюс рабочие таблицы и буферы микшера. Пополнение начинается после расходования 40 мс. Синтез выполняется на потоке LuaJIT хоста. Долгая остановка HUD может вызвать пропуск звука. Пауза и громкость управляют непосредственно источником. При повторе заново читаются события из памяти карты. Длина трека в минутах не определяет размер PCM-буфера.
-
-## Другие программы и хосты
-
-Пример для d2cc играет ноту ля первой октавы в течение 0,75 секунды. Карта копирует данные при вызове. После запуска гостевая программа должна продолжать работу, чтобы нота прозвучала.
+This d2cc example plays A4 for 0.75 seconds. The card copies the data on the call. Keep the guest running long enough for playback.
 
 ```c
 #include "d2.h"
@@ -99,26 +87,27 @@ int play_note(void) {
     return d2_sys(D2_FM_PLAY, (int)&score);
 }
 ```
-Вне VoxelCore создайте карту через `machine.sound.new(output)` и передайте её в `machine.computer.new(image, {sound=card})`. Функции в `output` вызываются без неявного первого аргумента. Ссылки на сэмплы и идентификаторы источников остаются внутри хоста.
 
-| Функции выхода | Контракт |
+Create a card with `machine.sound.new(output)` and pass it to `machine.computer.new(image, {sound=card})`. Functions in `output` receive no implicit first argument. Sample references and source IDs stay on the host.
+
+| Output functions | Contract |
 | --- | --- |
-| `load(slot, rate, pcm)` и `play(sample, volume, pitch)` | Загрузить моно PCM8, вернуть ссылку на сэмпл. При запуске выдать положительный номер источника |
-| `update(id, volume, pitch)` и необязательная `pan(id, value)` | Громкость от 0 до 1, высота как множитель скорости, панорама 0-255 |
-| `stream(rate, initial, volume)` и `time(id)` | Начать вывод стерео PCM16, вернуть номер и функцию пополнения очереди. Запросить время воспроизведения в секундах с начала потока |
-| `track(slot, volume, loop)` | Открыть разрешённый поток. Вернуть положительный номер или сообщить об отказе через `nil` или 0 |
-| `pause(id)`, `resume(id)` и `volume(id, value)` | Приостановить, продолжить и изменить громкость музыкального источника |
-| `active(id)` и `stop(id)` | Проверить воспроизведение и остановить источник любого типа |
-| Необязательная `release()` | Освободить ресурсы адаптера при закрытии карты |
+| `load(slot, rate, pcm)` and `play(sample, volume, pitch)` | Load a mono PCM8 sample and return a reference. Playback returns a positive source ID |
+| `update(id, volume, pitch)` and optional `pan(id, value)` | Volume 0-1, pitch as a speed multiplier and pan 0-255 |
+| `stream(rate, initial, volume)` and `time(id)` | Start stereo PCM16, returning an ID and refill function. Report elapsed playback in seconds |
+| `track(slot, volume, loop)` | Open an approved stream. Return a positive ID or `nil` or 0 on failure |
+| `pause(id)`, `resume(id)` and `volume(id, value)` | Control music playback |
+| `active(id)` and `stop(id)` | Query or stop any source |
+| Optional `release()` | Free adapter resources when the card closes |
 
-Наборы функций для PCM и музыки можно подключать независимо. Пул закрывает карту при удалении ПК. При самостоятельном управлении вызовите `card:close()`.
+PCM and music backends can be installed independently. The pool closes the card on removal. Otherwise call `card:close()` yourself.
 
-## Проверка подписи
+## Signature verification
 
-Версию компьютера сообщает порт 43. Для проверки подписи хост дополнительно передаёт `machine.platform` таблицу `crypto` с функциями `sha256(data)` и `ed25519_verify(key, message, signature)`. Обе принимают двоичные строки. Первая возвращает 32 байта, вторая возвращает `true` при верной подписи. В VoxelCore используется библиотека движка.
+Port 43 reports the computer version. A host can supply `machine.platform` with a `crypto` adapter. `sha256(data)` returns 32 bytes and `ed25519_verify(key, message, signature)` returns `true` for a valid signature. Both take binary strings.
 
-[Заголовок C](../computer/sdk/include/d2_crypto.h) описывает пять 32-битных слов. В начале идут операция, адрес данных и длина. Для операции 1 четвёртое слово указывает, куда записать SHA-256, пятое равно нулю. Лимит входа 512 КиБ. Для операции 2 в конце идут адреса открытого ключа (32 байта) и подписи (64 байта). Лимит сообщения 16 КиБ. Считать подпись верной можно только при результате 1.
+The [C header](../computer/sdk/include/d2_crypto.h) defines five 32-bit words. Both operations start with opcode, data address and length. For operation 1, word four points to the SHA-256 output and word five is zero. Input is limited to 512 KiB. For operation 2 the last two words point to the 32-byte public key and 64-byte signature. Messages are limited to 16 KiB. Only a return value of 1 indicates a valid signature.
 
-## Как добавить устройство
+## Adding a device
 
-Опишите параметры порта, лимиты, стоимость запроса и коды ошибок в [ABI](ABI.md). Добавьте обёртку в SDK компьютера и обработчик в модель ПК. Хост отвечает за ввод, вывод и освобождение внешних ресурсов. Примеры проверки ошибочных запросов и изоляции двух ПК есть в [тестах периферии](../computer/tests/peripherals.lua).
+Document the port arguments, limits, cost and errors in the [ABI](ABI.md). Add an SDK wrapper and a machine handler. Let the host handle external I/O and cleanup. The [peripheral tests](../computer/tests/peripherals.lua) show how to check invalid requests and isolation between machines.

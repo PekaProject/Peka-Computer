@@ -17,7 +17,7 @@ function Keyboard.clear(k,keepHeld)
     end
 end
 
--- Маски хранят короткие клики для опроса по кадрам. Очередь событий общая для всех групп
+-- Latch short taps for frame polling. All key groups share one queue.
 function Keyboard.update(k,bank,mask)
     assert(bounded(bank,0,3) and bounded(mask,0,2147483647),"Неверное состояние клавиатуры")
     local group=k[bank]

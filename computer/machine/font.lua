@@ -1,4 +1,4 @@
--- ПЗУ растровых знаков. Один справочник и ограниченный кэш на все ПК хоста
+-- All machines on a host share the glyph index and bounded cache.
 local ranges=require("machine.widths")
 local bounded=require("vm.verify").bounded
 local floor,band=math.floor,bit.band
@@ -47,7 +47,7 @@ local function lookup(self,c)
     end
 end
 
--- В шрифте у неактивных точек Брайля есть метки. На графиках нужна чистая сетка
+-- Clear the font's markers for inactive Braille dots when plotting.
 local function braille(c)
     local masks={}
     for i=0,3 do
@@ -59,7 +59,7 @@ local function braille(c)
     return table.concat(masks)
 end
 
--- Ширина строки определяется до подстановки глифа. Редкий знак не сдвигает колонки
+-- Measure before substituting a glyph so fallback can't shift later columns.
 local function resize(s,from,to)
     local rows={}
     for i=1,32,2 do

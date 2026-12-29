@@ -1,4 +1,4 @@
--- Ассемблер для стендов. Регистр с первой буквой D хранит f64, остальные i32.
+-- Test assembler. Registers starting with D hold f64, all others i32.
 return function(source, params, result)
     local names,types,labels,code = {},{},{},{}
     local function reg(token)

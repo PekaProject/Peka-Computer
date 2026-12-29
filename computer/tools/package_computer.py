@@ -1,4 +1,4 @@
-"""M1 с прошивкой и минимальным примером ОС."""
+"""Package the M1 with firmware and a minimal operating system."""
 
 from archives import ROOT, pack, select
 import firmware

@@ -1,19 +1,21 @@
 # D2 Graphics
 
-Карта `peka:d2_video` добавляет [второй видеовыход](GRAPHICS.md) и порт 36 для растеризации. Результат остаётся в памяти программы, пока она сама не выведет кадр. Растеризатор написан на Lua и выполняется на CPU хоста под LuaJIT.
+English · [Русский](ru/RASTER.md)
 
-В готовом ПК карта уже установлена. На встроенной графике M1 порт 36 недоступен. Перед первым вызовом проверьте флаг `D2_VIDEO_RASTER`.
+D2 Graphics adds a [second output](GRAPHICS.md) and a rasterizer on port 36. Results stay in program memory until the guest presents them. The rasterizer runs on the host CPU under LuaJIT.
 
-## Пример на C
+The factory configuration includes the card. Onboard M1 graphics has no port 36. Check `D2_VIDEO_RASTER` before use.
 
-[Куб с текстурой](../computer/examples/cube.c) рисует 12 треугольников за вызов. Для примера нужны только [d2cc](https://github.com/PekaProject/D2/blob/main/docs/D2CC.md) и LuaJIT.
+## A C example
+
+The [textured cube](../computer/examples/cube.c) draws 12 triangles per call. Build it with [d2cc](https://github.com/PekaProject/D2/blob/main/docs/D2CC.md) and run it with LuaJIT.
 
 ```sh
 task cc -- computer/examples/cube.c -o build/cube.d2 --ram 524288
 task run -- build/cube.d2
 ```
 
-В программе подключите [d2_raster.h](../computer/sdk/include/d2_raster.h). Сначала проверьте нужный бит `d2_raster_caps()`. Обнуляйте неиспользуемые поля. Для вывода в 320×200 достаточно задать палитру через `d2_palette`, нарисовать сцену и вызвать `d2_present8`. Очистка цветового буфера и глубины остаётся за программой.
+Include [d2_raster.h](../computer/sdk/include/d2_raster.h), check the relevant bit in `d2_raster_caps()` and zero unused fields. For 320×200, set a palette with `d2_palette`, draw the scene and call `d2_present8`. The application clears both color and depth.
 
 ```c
 if (!(d2_raster_caps() & D2_R_TRIANGLES)) return 1;
@@ -27,114 +29,114 @@ if (d2_raster_submit(&cmd) < 0) return 2;
 return d2_present8(color);
 ```
 
-## Контракт порта 36
+## Port 36
 
-Бит `D2_VIDEO_RASTER` (256) в [дескрипторе шины](HARDWARE.md) указывает на ускоритель. Запрос `d2_sys(D2_RASTER,-1)` возвращает отдельную маску операций. Сейчас это 1023. Маска самой карты на шине по-прежнему равна 511. Отсутствие карты или права `D2_IO_VIDEO` даёт -1. Функция SDK `d2_raster_caps()` в этом случае возвращает 0.
+The [bus descriptor](HARDWARE.md) contains `D2_VIDEO_RASTER` (256). `d2_sys(D2_RASTER,-1)` returns a separate operation mask, currently 1023. The card mask on the bus remains 511. A missing card or missing `D2_IO_VIDEO` permission returns -1, which `d2_raster_caps()` maps to 0.
 
-У [поверхностей I4](#поверхности-i4) отдельный дескриптор. Для остальных режимов аргумент команды - адрес структуры `d2_raster` из 24 слов little-endian по 32 бита. `d2_raster_submit` выставляет размер 96 и версию 1. Координаты экрана отсчитываются от левого верхнего угла. В одной команде одна операция.
+[I4 surfaces](#i4-surfaces) have their own descriptor. Other calls take the address of a `d2_raster` with 24 little-endian 32-bit words. `d2_raster_submit` sets size 96 and version 1. Coordinates start at the top left. Submit one operation per command.
 
-| Смещение в байтах | Поля | Назначение |
+| Byte offset | Fields | Meaning |
 | --- | --- | --- |
-| 0-19 | `size, version, op, width, height` | Размеры назначения от 1×1 до 640×480 |
-| 20-39 | `color, depth, texture, tw, th` | Адреса и размеры исходной текстуры. Строки идут подряд без выравнивания |
-| 40-47 | `list, count` | Адрес входных данных и число элементов или шаг сетки |
-| 48-83 | `u, v, inverse_z` | Три плоскости `d2_plane` со значением `origin + dx*x + dy*y`, числа binary32 |
-| 84-95 | `adjust_u, adjust_v, shades` | Смещения по текстуре и адрес таблицы оттенков |
+| 0-19 | `size, version, op, width, height` | Destination from 1×1 to 640×480 |
+| 20-39 | `color, depth, texture, tw, th` | Buffer addresses and texture dimensions. Rows have no padding |
+| 40-47 | `list, count` | Input address and element count or grid spacing |
+| 48-83 | `u, v, inverse_z` | Three binary32 `d2_plane` values evaluated as `origin + dx*x + dy*y` |
+| 84-95 | `adjust_u, adjust_v, shades` | Texture offsets and shade table address |
 
-Адреса буферов положительны и относятся к ОЗУ вызывающей программы. У отключённого буфера адрес 0. Цвет и текстура хранят по одному индексу палитры на пиксель. Размер текстуры до 2048×2048. Глубина занимает два байта на пиксель, знаковое сравнение. Для треугольников большее значение ближе, при равенстве выигрывает последний пиксель. Таблица оттенков занимает 64 строки по 256 индексов.
+Buffers use positive addresses in the caller's RAM. Zero disables a buffer. Color and texture use one palette index per pixel. Textures can reach 2048×2048. Depth is a signed two-byte value. For triangles, larger values are nearer and the last pixel wins a tie. The shade table contains 64 rows of 256 indices.
 
-Размещайте исходный материал, команды и результаты раздельно. Пересечение цвета и глубины между собой или с используемой текстурой запрещено. Превышение лимита, неверный адрес или параметры возвращают -2. До записи результата карта проверяет вход всего пакета. Для большого изображения разбивайте работу на пакеты. Лимит в 65 536 пикселей относится к одной операции рисования. Для видеорежима действует отдельный предел 640×480.
+Keep inputs, commands and results separate. Color and depth cannot overlap each other or the active texture. Invalid addresses, parameters or limits return -2 before the card writes results. Split large draws into batches. The limit is 65,536 pixels per draw and 640×480 for the raster target, independent of display resolution.
 
-## Команды
+## Operations
 
-| Бит и имя в SDK | Вход | Результат при успехе |
+| SDK bit and name | Input | Success |
 | --- | --- | --- |
-| 1 `D2_R_SPANS` | Список `d2_span`, плоскости UV и обратной глубины | 0, цвет и/или глубина |
-| 2 `D2_R_TRIANGLES` | Массив `d2_triangle` | 0, перспективная текстура с проверкой глубины |
-| 4 `D2_R_SCALE` | Массив `d2_blit_rect` | 0, копии текстуры с изменением размера |
-| 8 `D2_R_COVERAGE` | Структура `d2_coverage` | Число видимых отрезков |
-| 16 `D2_R_PROJECT` | Структура `d2_project` | Число рёбер после проекции |
-| 32 `D2_R_AFFINE` | Массив `d2_affine` | 0, аффинная текстура с проверкой глубины |
-| 64 `D2_R_TRANSFORM` | Структура `d2_transform` и число вершин | 0, экранные координаты, свет и глубина |
-| 128 `D2_R_LIGHTMAP` | Сетка освещённости и шаг в текселях | 0, текстура с освещением |
+| 1 `D2_R_SPANS` | `d2_span` list, UV and inverse depth planes | 0, color or depth or both |
+| 2 `D2_R_TRIANGLES` | `d2_triangle` array | 0, perspective texture with depth testing |
+| 4 `D2_R_SCALE` | `d2_blit_rect` array | 0, scaled texture copies |
+| 8 `D2_R_COVERAGE` | `d2_coverage` | Visible span count |
+| 16 `D2_R_PROJECT` | `d2_project` | Projected edge count |
+| 32 `D2_R_AFFINE` | `d2_affine` array | 0, affine texture with depth testing |
+| 64 `D2_R_TRANSFORM` | `d2_transform` and vertex count | 0, screen coordinates, light and depth |
+| 128 `D2_R_LIGHTMAP` | Light grid and texel spacing | 0, shaded texture |
 
-### Полупрозрачные текстуры
+### Translucent textures
 
-Проверьте флаг `D2_R_BLEND` (256) и вызовите `d2_raster_blend(&cmd,&blend)` для `TRIANGLES`, `AFFINE` или `SCALE`. SDK передаёт копию команды с флагом в `op` и адресом `d2_blend` в `adjust_u`. [Пример alpha.c](https://github.com/PekaProject/PekOS/blob/main/system/examples/dev/alpha.c) можно запустить в Peka Dev клавишей F5.
+Check `D2_R_BLEND` (256) and call `d2_raster_blend(&cmd,&blend)` with `TRIANGLES`, `AFFINE` or `SCALE`. The SDK copies the command, sets the flag in `op` and passes the address of `d2_blend` in `adjust_u`.
 
-Четыре слова структуры `d2_blend` идут в таком порядке.
+The four words of `d2_blend` are in this order.
 
-| Поле | Содержимое |
+| Field | Contents |
 | --- | --- |
-| `palette` | Адрес 256 троек RGB888 общей палитры текстуры и экрана |
-| `lookup` | Адрес 32768 индексов палитры по ключу RGB555, красный в старших битах |
-| `mask` | Адрес плоскости A8, один байт на тексель, или 0 для полностью непрозрачной текстуры |
-| `opacity` | Общая непрозрачность от 0 до 255 |
+| `palette` | Address of 256 RGB888 triples shared between texture and display |
+| `lookup` | Address of 32768 palette indices keyed by RGB555, red in the high bits |
+| `mask` | Address of an A8 plane with one byte per texel, or 0 for an opaque texture |
+| `opacity` | Global opacity 0-255 |
 
-Подготовьте обратную таблицу один раз при смене палитры. В режиме AFFINE сначала применяется освещение. Карта умножает маску на общую непрозрачность, делит на 255 с округлением и смешивает каналы RGB. При нуле цвет и глубина сохраняются. При 255 карта пишет исходный индекс и обновляет глубину. Промежуточные значения проходят проверку глубины без её записи. Рисуйте прозрачные поверхности после непрозрачных, от дальних к ближним.
+Rebuild the reverse lookup only when the palette changes. AFFINE applies lighting first. The card multiplies mask by opacity, divides by 255 with rounding and blends RGB. Zero leaves color and depth intact. At 255 it writes the source index and depth. Intermediate values test depth without writing it. Draw opaque surfaces first, then translucent ones from back to front.
 
-### Треугольники и масштабирование
+### Triangles and scaling
 
-`TRIANGLES` и `AFFINE` принимают от 1 до 128 треугольников, по три вершины на каждый. Задайте хотя бы один выход из `color` и `depth`. Координаты x и y целые от -4096 до 4096. Карта обрезает развёртку по экрану, включает левый и верхний края и пропускает вырожденные треугольники. Оценка стоимости по площади с запасом на округление может потребовать разделить группу.
+`TRIANGLES` and `AFFINE` take 1-128 triangles with three vertices each. Specify `color`, `depth` or both. Integer x and y range from -4096 to 4096. The card clips to the screen, includes the top and left edges and skips degenerate triangles. The area estimate includes rounding slack and can require a smaller batch.
 
-- `d2_vertex` занимает 20 байт. UV в текселях, абсолютные значения до 10⁸, `inverse_z` от 10⁻⁸ до 1. Все три числа binary32. Перед выборкой карта интерполирует `u/z`, `v/z` и `1/z`, затем делит первые два на третье
-- `d2_fixed_vertex` занимает 24 байта. UV имеют формат 16.16, свет 8.8 и обратная глубина 1.31. Координаты интерполируются линейно. При заданном `shades` биты 8-13 света выбирают строку таблицы. Для работы без таблицы передайте 0
-- `SCALE` копирует всю текстуру в каждый из 1-128 прямоугольников методом ближайшего соседа с обрезкой по экрану. Размер прямоугольника от 1 до 4096 по каждой оси. Начало по каждой оси от -4096 до 4096. Выход только `color`
+- `d2_vertex` takes 20 bytes. UV values are in texels with absolute magnitude up to 10⁸, `inverse_z` from 10⁻⁸ to 1. All three are binary32. Interpolate `u/z`, `v/z` and `1/z`, then divide the first two by the third before sampling.
+- `d2_fixed_vertex` takes 24 bytes. UV is 16.16, light 8.8 and inverse depth 1.31. Coordinates interpolate linearly. Light bits 8-13 select the `shades` row. Pass 0 for no table.
+- `SCALE` copies the whole texture to each of 1-128 rectangles with nearest-neighbor sampling and clipping. Each axis has length 1-4096 and origin -4096 to 4096. Output is `color` only.
 
-### Поверхности
+### Surfaces
 
-`SPANS` использует `count=0`. Поле `list` указывает на первый `d2_span`. Запись из четырёх слов задаёт x, y, длину и адрес следующего отрезка или 0 в конце. Длина положительна. Все отрезки должны помещаться на экране. Лимит 1024 записи, включая повторные посещения одного адреса.
+For `SPANS` set `count=0` and `list` to the first `d2_span`. Its four words hold x, y, positive length and a next pointer or 0. Every span must fit the screen. The limit of 1024 entries includes repeated visits.
 
-Плоскости задают `u/z`, `v/z` и `1/z`. Смещения `adjust_u` и `adjust_v` в 16.16 прибавляются после деления. Перспективное деление выполняется на концах участков длиной до восьми пикселей. Между ними координаты интерполируются. Можно отключить цвет или глубину. Запись глубины без сравнения удобна для уже отсортированной геометрии.
+The planes hold `u/z`, `v/z` and `1/z`. Add 16.16 offsets `adjust_u` and `adjust_v` after division. Perspective division runs at the ends of segments up to eight pixels long. Coordinates interpolate between them. Either color or depth can be disabled. Unconditional depth writes suit presorted geometry.
 
-`PROJECT` и `COVERAGE` используют `count=0`. Поле `list` указывает на параметры соответствующей операции. В прямоугольнике отсечения `left` и `top` включены, `right` и `bottom` исключены.
+`PROJECT` and `COVERAGE` both use `count=0` and point `list` at the operation parameters. Clipping includes `left` and `top` and excludes `right` and `bottom`.
 
-1. В `d2_project` укажите массив до 65 536 вершин xyz в binary32 и до 131 072 пар их номеров. Первые четыре байта каждой пары - два индекса u16, шаг от 4 до 128 байт. Выпуклая грань `d2_polygon` ссылается на 3-256 номеров пар со знаком. Отрицательный номер меняет направление. Если нужно развернуть нулевую пару, оставьте её резервной и нумеруйте с единицы
-2. `plane` указывает на четыре числа binary32 `nx, ny, nz, d`. Плоскость задаётся уравнением `n·p = d`. Четыре бита `clip_mask` включают плоскости отсечения слева, справа, сверху и снизу. Внутри выполняется `n·p >= d`. Задайте начало, оси камеры, центр, масштабы и положительный предел `near_z` для деления по глубине. Масштабы от 0,001, `near_z` от 0,000001
-3. На 1-1022 грани выделите столько же записей `d2_projection`. Каждая получает плоскость обратной глубины и её ближайшее значение. В `edges` запишутся до `capacity` рёбер, предел 2048. Номер слоя первой грани 2. Стоимость прохода по граням и сортировки ограничена 65 536 единицами
-4. Для `d2_coverage` подготовьте 2-1024 слоя `d2_layer`. Номер 0 пропускается, 1 отведён фону. Меньший `priority` ближе. При равном приоритете `compare_depth` включает сравнение по плоскости обратной глубины, при близких значениях учитывается наклон по x
-5. `d2_edge` содержит x и шаг по строке в 12.20, первую и последнюю строки включительно, номера закрываемого и открываемого слоёв. Массив отсортирован по первой строке и x. Можно передать результат `PROJECT` напрямую. В `spans` нужно место для 1-8192 отрезков. Карта запишет адрес первого отрезка каждого слоя в `head`, 0 означает отсутствие видимых участков. Лимит на обход и сортировку 131 072 единицы
-6. Выберите текстуру для каждого видимого слоя и передайте его `head` и плоскости в `SPANS`. Это лишь один способ собрать сцену. Проекцию, видимость и закраску можно использовать независимо
+1. For `d2_project` supply up to 65,536 binary32 xyz vertices and 131,072 pairs of vertex indices. The first four bytes of each pair contain two u16 indices. Stride is 4-128 bytes. A convex `d2_polygon` references 3-256 signed pair numbers. A negative number reverses direction. Reserve pair zero and count from one when all edges need to be reversible.
+2. `plane` points to four binary32 values `nx, ny, nz, d` defining `n·p = d`. Four bits in `clip_mask` enable left, right, top and bottom clipping planes. Inside means `n·p >= d`. Set the origin, camera axes, center, scales of at least 0.001 and a `near_z` of at least 0.000001.
+3. Allocate one `d2_projection` per face for 1-1022 faces. Each receives its inverse depth plane and closest value. `edges` receives up to `capacity` edges, at most 2048. Face layers start at 2. Face traversal and sorting have a 65,536-unit budget.
+4. For `d2_coverage` prepare 2-1024 `d2_layer` entries. Layer 0 is skipped, 1 is background. Lower `priority` is closer. On equal priority, `compare_depth` compares inverse depth planes and uses the x slope for close values.
+5. A `d2_edge` holds x and row step in 12.20, inclusive first and last rows and the closing and opening layers. Sort by first row and x or pass `PROJECT` output directly. Allow 1-8192 entries in `spans`. Each layer's `head` receives its first span address or 0 if hidden. Traversal and sorting cost at most 131,072 units.
+6. Select a texture for each visible layer and send its `head` and planes to `SPANS`. Projection, coverage and shading also work independently.
 
-### Вершины и свет
+### Vertices and lighting
 
-`TRANSFORM` обрабатывает 1-2048 точек. Формат `D2_POINTS_XYZ` задаёт три binary32. Формат `D2_POINTS_U8N` задаёт четыре байта x, y, z и индекс нормали. Матрица 3×4 хранится по строкам. Полученные x и y делятся на z, после чего к ним прибавляются `cx` и `cy`. Требуется `0 < 1/z < 1`. Отсечение моделей при пересечении ближней плоскости оставлено программе.
+`TRANSFORM` takes 1-2048 points. `D2_POINTS_XYZ` stores three binary32 values. `D2_POINTS_U8N` stores four bytes for x, y, z and a normal index. The 3×4 matrix is row-major. Divide transformed x and y by z and add `cx` and `cy`. The program must clip at the near plane and ensure `0 < 1/z < 1`.
 
-В формате U8N можно передать до 256 нормалей, по три binary32 на каждую. К `ambient` добавляется целая часть произведения `diffuse` и неотрицательной части скалярного произведения нормали с `direction`. С нулевым числом нормалей берётся `ambient`. Результат пишется в `x, y, light, inverse_z` массива `d2_fixed_vertex` с шагом от 24 до 128 байт. UV и дополнительные поля остаются прежними.
+U8N accepts up to 256 normals of three binary32 values each. Add to `ambient` the integer part of `diffuse` times the nonnegative part of the dot product with `direction`. Without normals, use `ambient`. Results go to `x, y, light, inverse_z` in a `d2_fixed_vertex` array of stride 24-128. UV and extra fields stay intact.
 
-`LIGHTMAP` принимает через `list` сетку из 32-битных слов со значениями 0-16383. Шаг `b=count` равен 2, 4, 8 или 16. Размер сетки `(width/b+1) × (height/b+1)`. Все размеры и смещения кратны шагу. В этой команде смещения измеряются в целых текселях. Исходная текстура повторяется по обеим осям. Свет интерполируется по вертикали, затем справа налево с округлением шага вниз. Таблица `shades` обязательна. Выход только `color`.
+`LIGHTMAP` reads a grid of 32-bit values from 0 to 16383 at `list`. Spacing `b=count` is 2, 4, 8 or 16. The grid is `(width/b+1) × (height/b+1)`. Dimensions and offsets are multiples of the spacing. Offsets here are whole texels. The source repeats on both axes. Interpolate light vertically, then right to left with the step rounded down. `shades` is required and output is `color` only.
 
-## Исполнение и проверки
+## Execution and tests
 
-Долгий запрос делится на части. Вызвавшая программа получает ответ после завершения всей операции. Пока карта занята, другие ПК могут работать. Бюджет расходуется и на проверки, и на рисование. Предварительной обработки файлов при запуске мира нет. При [гибернации](ARCHITECTURE.md#гибернация-d2h4) завершается единственный начатый пакет, неоплаченная стоимость сохраняется.
+Long calls yield to other computers between batches. The caller receives a reply after the operation finishes. Both validation and drawing consume budget. [Hibernation](ARCHITECTURE.md#d2h6-snapshots) finishes the single active batch and saves its unpaid cost.
 
-`task test -- --suites raster` проверяет команды, частичные кванты, работу двух ПК и снимок. Для проверки Bytearray выполните `task --dir ../VoxelCore test -- --suites raster`.
+`task test -- --suites raster` checks commands, partial slices, two machines and snapshot restore.
 
-## Поверхности I4
+## I4 surfaces
 
-Проверьте бит `D2_R_PACKED` (512) в `d2_raster_caps()`. Вызов `d2_packed_submit` из [SDK](../computer/sdk/include/d2_raster.h) выставляет размер 112, версию 1 и код операции 512. Результат 0 означает успех, -2 - ошибку параметров. Адреса и размеры в байтах. Сторона квадратной поверхности чётная, от 8 до 256 пикселей. Строки идут подряд. Левый пиксель пары занимает младшие четыре бита.
+Check `D2_R_PACKED` (512) in `d2_raster_caps()`. The [SDK](../computer/sdk/include/d2_raster.h) function `d2_packed_submit` sets size 112, version 1 and opcode 512. Success returns 0 and bad arguments return -2. Addresses and sizes are in bytes. Use an even square side from 8 to 256 pixels. Rows are contiguous. The left pixel occupies the low nibble.
 
-| Смещение | Поля |
+| Offset | Fields |
 | --- | --- |
 | 0-15 | `size, version, op, mode` |
 | 16-31 | `dst, src, palette, side` |
 | 32-47 | `x, y, w, h` |
 | 48-63 | `u, v, du, dv` |
 | 64 | `flags` |
-| 68-83 | `clip.left, top, right, bottom` в координатах назначения. Правая и нижняя границы исключены |
+| 68-83 | `clip.left, top, right, bottom` in destination coordinates with exclusive right and bottom edges |
 | 84-111 | `tiles.map, bytes, stride, bank, attrs, mask, window` |
 
-| `mode` | Действие |
+| `mode` | Operation |
 | --- | --- |
-| `D2_I4_EXPAND` | Развернуть весь `src` в отдельный INDEX8 `dst` через 16 байтов `palette`. Обрезка отключена |
-| `D2_I4_BLIT` | Масштабировать прямоугольник источника `u,v,du,dv` в `x,y,w,h`. Биты 0 и 1 в `flags` отражают по X и Y |
-| `D2_I4_TILES` | Текстурированный отрезок от `x,y` до `w,h` включительно. Начальные UV в `u,v`, шаг на пиксель в `du,dv`. `flags >> 8` задаёт от 0 до 16 дробных бит |
-| `D2_I4_RECT` | Прямоугольник с радиусом скругления `du`. Значение `dv=1` оставляет контур, 0 заполняет фигуру |
-| `D2_I4_MAP` | Вывести `w × h` ячеек карты начиная с ячейки `u,v` в точку `x,y` |
-| `D2_I4_MASK` | В `src` до 128 записей `d2_i4_mask`. Количество в `u`, правое поле 0-8 в `v`, размер маски `w × h` до 32 бит |
-| `D2_I4_LINE` | Отрезок от `x,y` до `w,h` включительно. Оба режима отрезка принимают до 4096 точек |
-| `D2_I4_ELLIPSE` | Эллипс в прямоугольнике `x,y,w,h`. В `du` целая координата центра по X с округлением в любую сторону, в `dv` тип заливки как у прямоугольника |
+| `D2_I4_EXPAND` | Expand all of `src` to a separate INDEX8 `dst` through the 16-byte `palette`, without clipping |
+| `D2_I4_BLIT` | Scale source `u,v,du,dv` into `x,y,w,h`. Bits 0 and 1 of `flags` mirror X and Y |
+| `D2_I4_TILES` | Textured segment from `x,y` through `w,h` inclusive. Start UV at `u,v` and advance `du,dv` per pixel. `flags >> 8` specifies 0-16 fractional bits |
+| `D2_I4_RECT` | Rectangle with corner radius `du`. `dv=1` draws the outline and 0 fills |
+| `D2_I4_MAP` | Draw `w × h` map cells from cell `u,v` at `x,y` |
+| `D2_I4_MASK` | Up to 128 `d2_i4_mask` records at `src`. Count in `u`, right margin 0-8 in `v` and `w × h` mask up to 32 bits |
+| `D2_I4_LINE` | Line from `x,y` through `w,h` inclusive. Both segment modes allow up to 4096 points |
+| `D2_I4_ELLIPSE` | Ellipse in `x,y,w,h`. Integer center x rounded either way in `du` and fill mode as for rectangles in `dv` |
 
-При рисовании бит 4 индекса пропускает запись. Для фигур и одноцветного отрезка `flags` содержит узор 4×4 от бита 15 в левом верхнем углу до бита 0. Нулевые биты выбирают цвет `u`, единицы - `v`. Маска перечисляет пиксели построчно, начиная с бита `w*h-1`. Четыре байта `inks` от младшего к старшему задают фон и перо при нуле узора, затем фон и перо при единице.
+Bit 4 of a drawing index skips the write. For shapes and solid lines, `flags` holds a 4×4 pattern from bit 15 at the top left to bit 0. Zero selects `u` and one selects `v`. Mask pixels run in row order from bit `w*h-1`. The four `inks` bytes from low to high are background and pen for pattern zero, then background and pen for one.
 
-Для `TILES` и `MAP` нужна поверхность 128×128. В `src` лежат 16×16 тайлов по 8×8. Адрес номера тайла внутри карты вычисляется как `(row*stride + col) XOR bank`. Номер ноль виден при установленном бите 0 в `flags`. При ненулевой `mask` хотя бы один её бит должен быть установлен в байте `attrs` для данного номера. Для отрезка четыре байта `window` содержат маски X и Y и смещения X и Y в ячейках. Обрезка сохраняет шаг UV.
+`TILES` and `MAP` require a 128×128 surface. `src` contains 16×16 tiles of 8×8 pixels. The tile number address in the map is `(row*stride + col) XOR bank`. Tile zero is visible with flag bit 0. For a nonzero `mask` at least one of its bits must also be set in the tile's `attrs` byte. For segments the four `window` bytes hold X and Y masks and X and Y cell offsets. Clipping preserves the UV step.

@@ -1,4 +1,4 @@
--- Экран получает копию кадра. Гость может сразу переиспользовать буфер
+-- Copy the frame so the guest can reuse its buffer immediately.
 local verify=require("vm.verify")
 local resources=require("machine.resources")
 local indexed=require("machine.indexed")
@@ -66,7 +66,7 @@ function Computer:disconnect()
     if self.sound then self.sound:close() self.sound=nil end
 end
 
--- Электроника корпуса остаётся под питанием. Вернуть исполнение может только сброс
+-- The case still has power. Only a reset can restart execution.
 function Computer:stall(reason)
     if not self.stalled then
         self:suspend()
@@ -107,7 +107,7 @@ end
 Computer.input=text.input
 Computer.output=graphics.output
 
--- На плате одно непрочитанное нажатие. Ядро может опросить его без клавиатуры
+-- Latch one power button press so the kernel can poll it without a keyboard.
 function Computer:pressPower()
     if not self.softPower then return false end
     self.powerButton=true
@@ -176,7 +176,7 @@ function Computer:service(stop,remaining)
     elseif port==10 and self.since then
         if not verify.bounded(arg,0,60000) then cpu:resume(-2) return "invalid" end
         cpu:resume(0)
-        -- Между проверкой очередей ядром и засыпанием мог завершиться квант
+        -- A slice may have ended between checking the queues and going to sleep.
         if not self.current and self.nic and self.nic.interrupt then
             self.nic.interrupt=nil
             return "switch"
@@ -268,7 +268,7 @@ function Computer:service(stop,remaining)
     return "device"
 end
 
--- Ограничиваем число переходов гость-хост в пределах одного запуска
+-- Cap guest-to-host transitions per run.
 local function run(self,budget,stop)
     if self.wakeAt then
         local left=self.wakeAt-self:seconds()
@@ -299,8 +299,7 @@ local function run(self,budget,stop)
         if spent==budget then return "budget",spent end
     end
     repeat
-        -- У задач с частыми вызовами порта 45 и у крупных программ
-        -- оставляем целый базовый блок до следующего кванта.
+        -- Leave a whole basic block for the next slice in large programs and tight port 45 loops.
         local cpu=self.cpu
         local step=(cpu.image.info.compact or cpu.fixedMemory) and cpu.slice or cpu.run
         local state,used,result=step(cpu,budget-spent,cpu.fixedMemory~=nil)

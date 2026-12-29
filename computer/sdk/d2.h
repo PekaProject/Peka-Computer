@@ -33,7 +33,7 @@ typedef struct {
     d2_u32 flags, hz, ticks, bank, instruments, events, count;
 } d2_fm_score;
 
-/* Первая группа физических клавиш. Ctrl, Shift и Alt в ней левые */
+/* Group zero uses the left Ctrl, Shift and Alt keys. */
 enum {
     D2_KEY_UP = 1u << 0, D2_KEY_DOWN = 1u << 1, D2_KEY_LEFT = 1u << 2, D2_KEY_RIGHT = 1u << 3,
     D2_KEY_A = 1u << 4, D2_KEY_D = 1u << 5, D2_KEY_CTRL = 1u << 6, D2_KEY_SPACE = 1u << 7,
@@ -46,7 +46,7 @@ enum {
     D2_KEY_F9 = 1u << 29, D2_KEY_F10 = 1u << 30
 };
 
-/* Номер физической клавиши. В каждой группе 31 бит */
+/* Physical key number. Each group holds 31 bits. */
 enum {
     D2_SCAN_UP=1, D2_SCAN_DOWN, D2_SCAN_LEFT, D2_SCAN_RIGHT, D2_SCAN_A, D2_SCAN_D,
     D2_SCAN_LEFT_CTRL, D2_SCAN_SPACE, D2_SCAN_LEFT_SHIFT, D2_SCAN_ENTER, D2_SCAN_ESCAPE, D2_SCAN_TAB,
@@ -87,7 +87,7 @@ static inline int d2_present(void) {
 static inline int d2_palette(const void *rgb) { return d2_sys(D2_PALETTE, (int)(__UINTPTR_TYPE__)rgb); }
 static inline int d2_present8(const void *pixels) { return d2_sys(D2_PRESENT8, (int)(__UINTPTR_TYPE__)pixels); }
 
-/* Плотные строки. Для INDEX8 палитра из 256 троек RGB передаётся вместе с кадром */
+/* Tightly packed rows. INDEX8 includes 256 RGB triples with each frame. */
 static inline int d2_present_frame(d2_u32 width, d2_u32 height, d2_u32 format,
                                    const void *pixels, const void *palette) {
     d2_u32 frame[8]={32,1,width,height,format,(d2_u32)(__UINTPTR_TYPE__)pixels,
@@ -108,7 +108,7 @@ static inline int d2_text_clipboard(void) { return d2_sys(D2_TEXT,-5); }
 static inline int d2_getkey(void) { return d2_sys(D2_TEXT,0); }
 
 static inline int d2_key_count(void) { return d2_sys(D2_TEXT,-3); }
-/* Младшие 32 бита секунд UTC с 1970 года. Старшие биты возвращает подзапрос 1 */
+/* Low 32 bits of UTC seconds since 1970. Subcommand 1 returns the high bits. */
 static inline unsigned d2_epoch(void) { return (unsigned)d2_sys(D2_RTC,0); }
 static inline unsigned d2_keyboard(void) { return (unsigned)d2_sys(D2_KEYBOARD, 0); }
 static inline unsigned d2_key_group(unsigned group) {
@@ -120,7 +120,7 @@ static inline int d2_key_down(unsigned key) {
     int mask=d2_sys(D2_KEYBOARD,4+key/31);
     return mask>=0 && (mask&(1u<<(key%31)))!=0;
 }
-/* Положительное число - нажатие, отрицательное - отпускание. Ноль - очередь пуста */
+/* Positive for key down, negative for key up, zero for an empty queue. */
 static inline int d2_key_event(void) {
     int code=d2_sys(D2_KEYBOARD,-1);
     return code<=0?0:code>256?256-code:code;
@@ -128,7 +128,7 @@ static inline int d2_key_event(void) {
 static inline int d2_take_char(unsigned ch) {
     return ch && ch<=0x11001f && d2_sys(D2_TEXT,(int)ch)==1;
 }
-/* Координаты клика в кадре или смещение при захвате мыши игроком */
+/* Frame coordinates, or deltas in relative mode. */
 enum { D2_MOUSE_CTRL=1u<<16, D2_MOUSE_SHIFT=1u<<17 };
 typedef struct { int x,y; d2_u32 buttons; int wheel; } d2_mouse_event;
 static inline int d2_input_mode(unsigned mode) { return d2_sys(D2_INPUT_MODE, (int)mode); }
@@ -136,7 +136,7 @@ static inline int d2_master_volume(void) { return d2_sys(D2_AUDIO_CAPS,-1); }
 static inline int d2_set_volume(unsigned percent) {
     return percent<=100?d2_sys(D2_AUDIO_CAPS,256+percent):-2;
 }
-/* Абсолютные координаты с захватом мыши на экране хоста */
+/* Absolute coordinates with the pointer confined to the host display. */
 static inline int d2_pointer_mode(unsigned flags,unsigned percent) {
     if ((flags!=10 && flags!=11) || percent<25 || percent>200) return -2;
     return d2_input_mode(flags | (percent<<8));
@@ -150,14 +150,14 @@ static inline int d2_sound_pan(unsigned handle, d2_u8 pan) {
 static inline int d2_track_play(unsigned slot, int loop) {
     return d2_sys(D2_TRACK_PLAY, (int)(slot | (loop ? D2_TRACK_LOOP : 0)));
 }
-/* Поток стереопар S16LE. Нулевой результат означает заполненную очередь */
+/* S16LE stereo frames. Zero means the queue is full. */
 static inline int d2_pcm_write(unsigned rate, const short *samples, unsigned frames) {
     d2_u32 data[3] = {rate,(d2_u32)(__UINTPTR_TYPE__)samples,frames};
     return d2_sys(D2_PCM_STREAM, (int)(__UINTPTR_TYPE__)data);
 }
 static inline int d2_pcm_pending(void) { return d2_sys(D2_PCM_STREAM, -2); }
-/* Запрос подтверждается игроком. Пока нет ответа, rate равен 0.
-   Чтение возвращает число полных кадров S16LE, ошибки отрицательны */
+/* Capture requires consent. The rate stays zero while waiting. Reads return whole S16LE frames
+ * or a negative error. */
 static inline int d2_capture_open(void) { return d2_sys(D2_CAPTURE,-1); }
 static inline int d2_capture_rate(void) { return d2_sys(D2_CAPTURE,-2); }
 static inline int d2_capture_close(void) { return d2_sys(D2_CAPTURE,-3); }

@@ -1,14 +1,14 @@
--- Привилегии выдаются только первому образу с диска. Порядок запуска задаёт гостевое ядро
+-- Only the first image on disk starts privileged. The kernel decides what runs next.
 local bounded=require("vm.verify").bounded
 local maxImage=require("vm.isa").limits.file
 local keyboard=require("machine.keyboard")
 local Tasks={limit=16,rights=15}
 local band=bit.band
--- Биты разрешают доступ к портам видео, ввода, звука и последовательного порта
+-- Permission bits for video, input, sound and serial ports.
 local access={[1]=8,[2]=1,[3]=2,[5]=2,[8]=1,[9]=1,[26]=1,[28]=2,[29]=2,[30]=2,[34]=1,[35]=4,[36]=1,[40]=4}
 for port=11,21 do access[port]=4 end
 local capacity=32768
--- Поле value при D2_FAULT. Код ошибки нельзя смешивать с ошибками файловой системы
+-- D2_FAULT codes in value are independent of filesystem errors.
 local faults={memory=-201,division=-202,conversion=-203,stack=-204,signature=-205,context=-206,trap=-207}
 
 local function word(s,i)
@@ -39,14 +39,13 @@ local function reset(pc,rights)
     if band(rights,4)~=0 and pc.sound then pc.sound:reset() end
 end
 
--- Новая программа видит удерживаемые клавиши, но не нажатия из предыдущей
+-- Carry held keys across a launch, but discard earlier key events.
 local function takeInput(pc)
     keyboard.clear(pc.keyboardState,true)
     pc.mouseQueue=nil
 end
 
--- D2_VALIDATE не запускает программу. Проверяем весь D2IR без генерации
--- исполняемого кода и запоминаем только размер ОЗУ для тех же байтов.
+-- Validate all of D2IR without generating code. Cache the RAM size only for an identical image.
 local function validated(pool,binary,ram)
     if not pool.checked or pool.checkedBytes+#binary>maxImage or pool.checkedCount>=128 then
         pool.checked,pool.checkedBytes,pool.checkedCount={},0,0
@@ -81,7 +80,7 @@ local function load(pc,r)
     return 0
 end
 
--- Копирование и проверка D2IR делятся на кванты, как при загрузке из BIOS
+-- Slice copying and validation just like a BIOS boot.
 function Tasks.step(pc,r,grant)
     if not r.binary then
         local n=math.min(grant*64,16384,r.left)
@@ -102,7 +101,7 @@ function Tasks.step(pc,r,grant)
     return 1
 end
 
--- Порт 32. Чужой указатель никогда не разыменовывается в памяти ядра
+-- Port 32 must never resolve another process's pointer in kernel memory.
 function Tasks.control(pc,arg)
     local sys=pc.system
     if not sys or pc.current then return -1 end

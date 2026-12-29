@@ -1,6 +1,5 @@
--- Ускоритель регистровых операций с числами 16.16 на M1 (порт 45).
--- Вход - данные процесса. Не запускаем Lua-код гостя и не вызываем функции
--- по его адресам. Неподдержанная команда остаётся интерпретатору с прежним PC.
+-- Port 45 interprets fixed-point register data, never guest code. Leave the PC on the first
+-- unsupported instruction.
 local bounded=require("vm.verify").bounded
 local mem=require("machine.raster_memory")
 local packed=require("machine.packed")
@@ -9,8 +8,8 @@ local band,bor,bxor,shl,shr,sar,int=bit.band,bit.bor,bit.bxor,bit.lshift,bit.rsh
 local floor,ceil,abs,min=math.floor,math.ceil,math.abs,math.min
 local FX={}
 
--- Короткий цикл даёт LuaJIT отдельную трассу чтения. При разворачивании
--- четыре обращения к байтам попадают в каждую ветку диспетчера.
+-- A small loop gives LuaJIT a separate load trace. Unrolling duplicates four byte reads in every
+-- branch.
 local function word(m,p)
     if m.words and band(p,3)==0 then return m.words[shr(p,2)+m.first] end
     local v=0
@@ -35,8 +34,8 @@ local function number(m,dst,v)
     put(m,dst+4,3)
 end
 
--- Произведение двух 32-битных чисел целиком не помещается в double.
--- Отделяем целую часть, оба слагаемых остаются точными.
+-- A double can't hold the full 32-bit product. Splitting off the integer part keeps both terms
+-- exact.
 local function mul(a,b)
     return int(sar(a,16)*b+floor(band(a,65535)*b/65536))
 end
@@ -57,8 +56,7 @@ local function arithmetic(op,a,b)
     elseif op==16 then return div(a,b)
     elseif op==17 then return b==0 and 0 or a%(b==-2147483648 and 2147483647 or abs(b))
     elseif op==18 then
-        -- Целые степени округляются после каждого шага. Длинные серии
-        -- и дробный показатель остаются в программной реализации.
+        -- Round after each integer power step. Defer large or fractional exponents to the guest.
         if b==131072 then return mul(a,a) end
         if band(b,65535)~=0 or abs(b)>8*65536 then return end
         local v=65536
@@ -90,8 +88,8 @@ local function up(m,size,cl,i)
     end
 end
 
--- Вернуть адрес ячейки, 0 при отсутствии ключа или nil, если нужен гость.
--- Ограничение обхода действует и на циклические списки в повреждённой памяти.
+-- Return the slot address, 0 for a miss or nil to defer. Bound the walk in case a corrupt list
+-- contains a cycle.
 local function find(m,size,obj,v,tag)
     if not range(obj,28,size) then return end
     local log=m.b[obj+7]
@@ -110,8 +108,7 @@ local function find(m,size,obj,v,tag)
     elseif tag==68 and range(v,12,size) then idx=band(word(m,v+8),mask)
     elseif tag==1 then idx=band(v,mask)
     elseif tag==69 and range(v,36,size) then
-        -- Порядковый номер таблицы сохраняет порядок обхода при ином
-        -- размещении стека и объектов в памяти.
+        -- Table IDs preserve iteration order across different heap and stack layouts.
         idx=shr(word(m,v+32),0)%bor(mask,1)
     elseif tag==70 or tag==22 or tag==102 then idx=shr(v,0)%bor(mask,1)
     else return end
@@ -126,8 +123,7 @@ local function find(m,size,obj,v,tag)
     end
 end
 
--- Запись белого объекта в чёрный требует барьера сборщика мусора.
--- В таком случае не меняем значение и отдаём операцию интерпретатору.
+-- A black-to-white reference needs a GC barrier. Let the interpreter perform the write.
 local function barrier(m,size,obj,src)
     if word(m,src+4)<64 or band(m.b[obj+5],4)==0 then return false end
     local ref=word(m,src)
@@ -141,8 +137,8 @@ local function store(m,size,t,key,src)
     local dst=find(m,size,obj,v,tag)
     if not dst or barrier(m,size,obj,src) then return end
     if dst==0 then
-        -- Конструктор записи с коротким именем и пустой основной ячейкой.
-        -- При размере 1 возможен общий пустой узел, оставляем его гостю.
+        -- Only insert short keys into an empty main slot. A one-slot table may share its dummy
+        -- node.
         local log=m.b[obj+7]
         if tag~=68 or log==0 or word(m,obj+24)~=0 or barrier(m,size,obj,key) then return end
         local slot=band(word(m,v+8),shl(1,log)-1)
@@ -165,7 +161,7 @@ local function index(m,size,t,key,tm)
         if not src or (src~=0 and word(m,src+4)~=0) then return src end
         local mt=word(m,obj+24)
         if mt==0 then return 0 end
-        -- Разрешён только переход по табличному __index. Методы исполняет гость.
+        -- Follow table-valued __index only. The guest calls metamethods.
         local meta=find(m,size,mt,tm,68)
         if not meta then return end
         if meta==0 or word(m,meta+4)==0 then return 0 end
@@ -240,8 +236,8 @@ local function test(m,op,a,b,c,base,k,ra)
     return ok==(a~=0)
 end
 
--- Переходим только в уже выделенный кадр, без varargs, роста стека
--- или работы сборщика мусора. Нулевой last запрещает вход в новый кадр.
+-- Reuse an existing frame only. Defer varargs, stack growth and GC. A zero last forbids entering
+-- a new frame.
 local function call(m,size,ci,ra,b,c,last)
     if b==0 or c==0 or c>17 or word(m,ra+4)~=70 or last==0 then return end
     local cl=word(m,ra)
@@ -261,7 +257,7 @@ local function call(m,size,ci,ra,b,c,last)
     return ne
 end
 
--- Возврат через границу внешнего вызова и закрытие захватов оставляем гостю.
+-- The guest closes upvalues and returns across native call boundaries.
 local function ret(m,size,ci,ra,b,pt)
     if b==0 or band(m.b[ci+18],4)==0 or word(m,pt+56)~=0 or m.b[ci+17]~=0 then return end
     local count=m.b[ci+16]
@@ -274,8 +270,7 @@ local function ret(m,size,ci,ra,b,pt)
     return parent
 end
 
--- Снимок параметров поверхности действует до конца одного запроса. Даже
--- при перекрытии буферов используются только уже проверенные адреса.
+-- Snapshot the surface for one request so aliases can't change an address after validation.
 local function surface(m,size,p)
     if not range(p,32,size) then return false end
     local side,fb,cam=word(m,p),word(m,p+4),word(m,p+16)
@@ -324,8 +319,7 @@ local function pixel(m,size,p,op,ra,b,c)
     return true
 end
 
--- Доступ к одному значению. Переход через конец 64 КиБ, запрос нескольких
--- результатов и изменение регистров устройства обрабатывает интерпретатор.
+-- Handle one value. Defer 64 KiB wraparound, multiple results and device register writes.
 local function access(m,op,ra,b,c)
     if m.ram==0 then return end
     local offset=shr(word(m,ra+8),16)
@@ -348,8 +342,8 @@ local function access(m,op,ra,b,c)
     return true
 end
 
--- Обход таблицы в порядке массива, затем хеш-узлов. Прерываемся
--- перед длинным поиском, не меняя ни результат, ни управляющий ключ.
+-- Visit the array before hash nodes. Yield before a long search without changing either result or
+-- control key.
 local function traverse(m,size,t,key,dst,count)
     if word(m,t+4)~=69 or (count~=1 and count~=2) then return end
     local obj=word(m,t)
@@ -385,8 +379,8 @@ local function traverse(m,size,t,key,dst,count)
     end
 end
 
--- Если элемент удалили, посещаем нового жильца его ячейки. При
--- длинных строках сравнение по содержимому выполняет интерпретатор.
+-- After deletion, visit the new occupant of the slot. Defer long string comparisons to the
+-- interpreter.
 local function nextValue(m,size,t,i,prev)
     if word(m,t+4)~=69 then return end
     local obj=word(m,t)
@@ -404,8 +398,7 @@ local function nextValue(m,size,t,i,prev)
     return src,i
 end
 
--- Для выражения, результат которого доступен программе, используем
--- обычное замыкание. При записи в него проверяем барьер сборщика мусора.
+-- Keep an ordinary closure if the program can see the result. Check the GC barrier on writes.
 local function values(m,size,ids,fn,dst)
     if not range(fn,40,size) or m.b[fn+6]~=3 then return end
     local id=word(m,fn+12)
@@ -424,8 +417,8 @@ local function values(m,size,ids,fn,dst)
     return true
 end
 
--- Только закрытый цикл CALL; JMP; ...; TFORCALL; TFORLOOP. В его трёх
--- внутренних регистрах помещаются индекс, таблица и предыдущий элемент.
+-- Only match a closed CALL, JMP, TFORCALL, TFORLOOP cycle. Its three private registers hold the
+-- index, table and previous item.
 local function beginValues(m,size,pc,ra,a)
     local jump=word(m,pc+4)
     if a>253 or band(jump,16383)~=36 or word(m,ra+12)~=69 then return end
@@ -468,7 +461,7 @@ local function iterator(m,size,ids,ra,c)
     end
 end
 
--- Таблицы квантованных углов принадлежат гостю, как и палитра.
+-- The guest owns the angle tables and palette.
 local function u16(m,p) return m.b[p]+m.b[p+1]*256 end
 
 local function sine(m,size,x)
@@ -491,8 +484,7 @@ local function angle(m,size,x,y)
     return r
 end
 
--- Та же растеризация, что и у отдельной команды порта 36. Учитываем
--- работу по пикселям и возвращаемся к планировщику после крупной операции.
+-- Use the port 36 rasterizer. Charge per pixel and yield after large draws.
 local function rasterized(m,rc,cost)
     if rc==0 then
         m.work=m.work+cost
@@ -583,8 +575,8 @@ local function draw(m,size,p,op,ra,b)
     return blit(m,src,op,ra,b)
 end
 
--- xorshift32 с состоянием в памяти задачи. Меняем его только после
--- успешной проверки аргументов, чтобы повтор команды не сдвигал ряд.
+-- Keep xorshift32 state in guest memory. Validate arguments before advancing so retries don't
+-- skip values.
 local function random(m,size,ra,b,c)
     if b>2 or c<1 or c>2 or not range(m.random,4,size) then return end
     local x=word(m,m.random)
@@ -611,8 +603,7 @@ local function random(m,size,ra,b,c)
     return true
 end
 
--- Дописываем только в уже выделенный массив. Рост, сдвиг и запись
--- со сменой поколения объекта обрабатываются библиотекой гостя.
+-- Append within capacity. The guest handles growth, shifts and writes that require a GC barrier.
 local function append(m,size,ra,b,c)
     if b~=3 or c<1 or c>2 or word(m,ra+12)~=69 then return end
     local obj=word(m,ra+8)
@@ -630,8 +621,7 @@ local function append(m,size,ra,b,c)
     return true
 end
 
--- Маленькая карта цветов: сначала проверяем и копируем пары, только
--- затем меняем палитру. Учитываем реальный порядок массива и хеша.
+-- Read and validate the pairs in array and hash order before changing the palette.
 local function palette(m,size,obj)
     if not range(obj,28,size) then return end
     local arr,n=word(m,obj+12),word(m,obj+8)
@@ -664,7 +654,7 @@ local function remap(m,size,p,ra,b,c)
         if not m.ready and not surface(m,size,p) then return end
         return palette(m,size,word(m,ra+8))
     end
-    -- Один числовой аргумент сбрасывает целую палитру. Это делает плеер.
+    -- The player passes one number to reset the entire palette.
     if b~=3 or c<1 or c>2 or word(m,ra+12)~=3 or word(m,ra+20)~=3 then return end
     if not m.ready and not surface(m,size,p) then return end
     local addr=m.pal+band(shr(word(m,ra+8),16),15)
@@ -674,8 +664,7 @@ local function remap(m,size,p,ra,b,c)
     return true
 end
 
--- Рисуем только простые строки по таблице глифов программы. До проверки
--- последнего символа не трогаем буфер, курсор или состояние пера.
+-- Validate all glyphs before touching the buffer, cursor or pen.
 local function text(m,size,p,ra,b,c)
     if b<2 or b>5 or c>2 or not range(p,36,size) then return end
     local tag=word(m,ra+12)
@@ -694,7 +683,7 @@ local function text(m,size,p,ra,b,c)
         x,y=sar(word(m,ra+16),16),sar(word(m,ra+24),16)
     end
     if not m.ready and not surface(m,size,p) then return end
-    -- Прокрутка при печати без координат остаётся у программы.
+    -- The guest handles scrolling when print has no coordinates.
     if b<4 and y+line>m.side then return end
     local color=m.b[m.pen]
     if b==3 or b==5 then
@@ -741,8 +730,7 @@ local function pattern(m,size,p,ra,b,c)
     return true
 end
 
--- Прямые обращения к карте и атласу используют ту же адресацию,
--- что и команды вывода. Запись в атлас не меняет цвет пера.
+-- Map and atlas access use the same addresses as drawing. Atlas writes leave the pen color alone.
 local function lookup(m,size,p,op,ra,b,c)
     if c>2 or b<2 or b>4 or word(m,ra+12)~=3 or (b>=3 and word(m,ra+20)~=3) then return end
     if not m.ready and not surface(m,size,p) then return end
@@ -790,8 +778,7 @@ local function lookup(m,size,p,op,ra,b,c)
     return true
 end
 
--- SETLIST без изменения ёмкости и вызова барьера GC. Вся проверка
--- предшествует первой записи, чтобы гость мог повторить команду.
+-- SETLIST can retry in the guest. Check capacity and GC barriers before the first write.
 local function setlist(m,size,ra,b,c)
     if b<1 or b>50 or c==0 or word(m,ra+4)~=69 then return end
     local obj=word(m,ra)
@@ -819,8 +806,7 @@ local function native(m,size,ids,surf,ra,b,c,pc,a)
     if op==50 then return text(m,size,surf,ra,b,c) end
     if op==49 then return remap(m,size,surf,ra,b,c) end
     if c==0 and (op==15 or op==16 or op==30 or (op>=32 and op<=34)) then
-        -- Вызов без фиксированного числа результатов. Эти варианты
-        -- возвращают одно значение, остальные оставляем библиотеке.
+        -- Only these variable-result calls are known to return a single value.
         local ok
         if op==15 then ok=random(m,size,ra,b,2)
         elseif op==16 then ok=append(m,size,ra,b,2)
@@ -879,9 +865,8 @@ local function native(m,size,ids,surf,ra,b,c,pc,a)
     end
 end
 
--- Диапазон регистров проверяем при смене кадра. A занимает 8 бит, B и C
--- по 9 бит. Максимальный индекс с учётом заполнения параметров равен 511.
--- Банк констант в RK имеет 256 слотов. LOADK проверяется отдельно.
+-- Validate registers once per frame. A has 8 bits, B and C have 9. Filling parameters can reach
+-- slot 511. RK addresses 256 constants. Check LOADK separately.
 local function run(m,size,q,ci,limit,last,ram,ids,tm,surface)
     local done=0
     while done<limit do

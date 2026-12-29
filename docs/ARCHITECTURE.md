@@ -1,121 +1,49 @@
-# Как устроена Peka
+# How the M1 works
 
-Когда вы включаете ПК в VoxelCore, мод собирает по предметам в корпусе конфигурацию машины и запускает [BIOS](BIOS.md). Дальше работает обычная программа для D2. Она читает первый сектор диска, находит загрузочную запись и передаёт управление программе с диска. В случае PekOS это [ядро](https://github.com/PekaProject/PekOS/tree/main/system/os). Вместо него можно записать [свою программу](KERNEL.md).
+English · [Русский](ru/ARCHITECTURE.md)
 
-## Границы компонентов
+When you power up a machine, the host describes the parts and supplies the firmware. The [BIOS](BIOS.md) is a D2 program. It reads a disk sector, checks the boot record and hands control to [your kernel](KERNEL.md).
 
-В [core/](https://github.com/PekaProject/D2/tree/main/core) находятся виртуальная машина и инструменты для неё. [d2cc](https://github.com/PekaProject/D2/blob/main/docs/D2CC.md) переводит LLVM IR в [D2IR](https://github.com/PekaProject/D2/blob/main/docs/D2IR.md). На самом виртуальном ПК ту же задачу для исходников C решают [CC и LD](https://github.com/PekaProject/PekOS/blob/main/system/dev/README.md) без LLVM. Оба варианта дают файл `.d2`.
+## From a port to a device
 
-Виртуальная машина умеет остановиться на инструкции `sys` и вернуть хосту номер порта с аргументами. Что означает запрос, решает хост. В [примере с датчиком](https://github.com/PekaProject/D2/blob/main/examples/d2/host.lua) достаточно двух портов и нескольких строк Lua.
+[D2](https://github.com/PekaProject/D2) stops at `sys` with a port number and an argument. The host decides what they mean. Its [sensor example](https://github.com/PekaProject/D2/blob/main/examples/d2/host.lua) gets by with two ports.
 
-В [computer/](../computer/) на этом механизме построена плата M1. Она обслуживает [порты устройств](ABI.md#устройства), выдаёт программам память и делит между ними процессорное время. Хост передаёт ей часы, ввод и накопители. Сравните подключение платы в [VoxelCore](https://github.com/PekaProject/VoxelCore/blob/main/platforms/voxelcore/peka/modules/platform.lua), [Minecraft](https://github.com/PekaProject/Minecraft/blob/main/platforms/minecraft/src/main/resources/peka/start.lua) и [консоли](../computer/host/peka.lua).
+The [M1](../computer/machine/platform.lua) implements a [device bus](HARDWARE.md), allocates RAM and shares the processor between contexts. The [host](PLATFORM.md) supplies a clock, input, disks and the services it supports. The board sees sectors. The guest decides how to read a filesystem and which program to load next.
 
-В [system/](https://github.com/PekaProject/PekOS/tree/main/system) лежат PekOS, [рабочий стол](https://github.com/PekaProject/PekOS/blob/main/docs/DESK.md), программы и [SDK на C и Lua](https://github.com/PekaProject/PekOS/blob/main/docs/SDK.md). Оба языка вызывают службы одного ядра. Модуль `pek` использует заголовки SDK и переводит результаты в значения Lua. Файлы на диске читает [драйвер D2FS](https://github.com/PekaProject/PekOS/blob/main/docs/D2FS.md) внутри PekOS. Со стороны M1 видны запросы на чтение и запись секторов. [Мод со своим диском](KERNEL.md#мод-со-своим-диском) собирается и без этого каталога.
+The board sends physical keys and text separately. The guest chooses shortcuts, fonts and the pointer. The [display](GRAPHICS.md) can move a pointer without another frame. The [console](../computer/machine/console.lua) takes a mapping from local glyphs to Unicode. Port 43 reports the board version, capabilities and model names.
 
-Minecraft и VoxelCore берут один образ `build/os-boot.img` и обновляют PekOS через один канал. При открытии "Гайд" читает [общие главы](https://github.com/PekaProject/PekOS/blob/main/system/os/apps/guide/book.txt). Если хост передал M1 текст `manual`, к книге добавляются главы о технике [Minecraft](https://github.com/PekaProject/Minecraft/blob/main/platforms/minecraft/src/main/resources/peka/manual.txt) или [VoxelCore](https://github.com/PekaProject/VoxelCore/blob/main/platforms/voxelcore/peka/manual.txt). В них работают только ссылки на статьи. "Демо" отбирает примеры по возможностям установленных устройств и доступу к сети.
+## Loading D2IR
 
-При запуске `.lua` [ядро PekOS](https://github.com/PekaProject/PekOS/blob/main/system/os/process.c) загружает `bin/lua.d2` с загрузочного тома. Программа получает собственный процесс, путь к исходнику и аргументы. Окно, сетевые разрешения и USB работают через те же службы, что и у программ на C. Встроенный в VoxelCore LuaJIT не получает исходник. [Сборщик Dev](https://github.com/PekaProject/PekOS/blob/main/system/dev/lua/pack.c) может подготовить отдельный файл D2IR, который запускается без системного интерпретатора.
+The [loader](https://github.com/PekaProject/D2/tree/main/core/vm) verifies an image before execution. Machines in one pool loading identical bytes in the same mode take turns advancing one loader. Stopping the first machine leaves the others running. They share code and keep separate registers, stacks, memory and devices.
 
-M1 передаёт программе физические клавиши и текст отдельными очередями. Клавиши команд, рисунок указателя и шрифт выбирает сама программа. Видеокарта может перемещать загруженный указатель без публикации нового кадра. [Консоль](../computer/machine/console.lua) получает соответствие локальных знаков Unicode от гостя. Порт 43 сообщает версию M1, возможности и имена моделей.
+`D2_VALIDATE` checks the format, instructions and entry point without generating executable code. The [pool](../computer/machine/pool.lua) caches the required RAM for valid images using all image bytes as the key. It holds up to 128 entries and 4 MiB of images. Running a program still requires the executable image.
 
-## Исполнение D2IR
+The interpreter executes one instruction at a time. The [generator](https://github.com/PekaProject/D2/blob/main/core/vm/generate.lua) translates verified blocks into Lua, maps registers to locals and forms loops. Both executors must agree on registers, memory, stack, stop reason and budget, even in the middle of a long copy.
 
-[Загрузчик](https://github.com/PekaProject/D2/tree/main/core/vm) проверяет образ перед запуском. Если несколько ПК в одном пуле одновременно загружают одинаковый D2IR в одном режиме, они по очереди продвигают один загрузчик. Выключение первого ПК не прерывает работу остальных. Программа у них общая, регистры, стек, ОЗУ и устройства у каждого свои.
+For frequent device calls, `cpu:slice(grant, true)` separates the dispatch and block traces for one call. The host retains control of LuaJIT settings.
 
-При установке программ `D2_VALIDATE` проверяет формат, инструкции и точку входа без генерации исполняемого кода. [Парк ПК](../computer/machine/pool.lua) запоминает требуемый объём ОЗУ для успешно проверенных программ. Ключом служат все байты образа. Общий предел кэша составляет 128 записей и 4 МиБ образов. При запуске нужен полноценный исполняемый образ.
+## Sharing the processor
 
-Эталонный интерпретатор выполняет инструкции по одной. [Генератор](https://github.com/PekaProject/D2/blob/main/core/vm/generate.lua) переводит проверенные блоки в Lua, размещает регистры в локальных переменных и собирает циклы. Обоим исполнителям нужно остановиться в том же месте при одинаковом лимите команд, в том числе посреди длинной пересылки. Поэтому при сравнении проверяются память, регистры, стек, причина выхода и остаток бюджета.
+A [kernel](KERNEL.md#kernel-ports) can grant groups of ports to 16 child contexts. All share one machine's RAM and CPU allowance. Ports 32 and 33 carry scheduling requests and replies. The kernel defines its own system calls.
 
-[Ядру](KERNEL.md#порты-ядра) доступны 16 контекстов. Оно решает, какие группы портов открыть приложению. Все контексты одного ПК расходуют его общий запас памяти и процессорного времени. В PekOS [системные вызовы и сообщения между программами](https://github.com/PekaProject/PekOS/blob/main/docs/OS.md#связь-программ) идут через порты 32 и 33.
+The [scheduler](../computer/machine/scheduler.lua) accepts a monotonic clock in seconds and a quantum of 1-65536 work units. `submit(cpu, credit)` queues a runnable CPU once. `pump(deadline)` checks the clock between slices and returns work and slice counts. A CPU with remaining credit goes to the back of the queue on `budget`. After `out` the host handles the event and resubmits the CPU.
 
-При частых переходах между программой и устройством компьютер может вызвать `cpu:slice(grant, true)`. Второй аргумент разделяет трассы диспетчера и выполняемого блока. Он влияет только на этот вызов. Сравнение с эталонным исполнителем охватывает оба режима `slice`. Параметры LuaJIT игры остаются под управлением движка.
+[Port 45](FIXED.md) processes bounded 16.16 operations in the caller's address space. [Port 36](RASTER.md) rasterizes surfaces on D2 Graphics. These are board devices, so both work with the standard D2 instruction set.
 
-[Порт 45](FIXED.md) исполняет ограниченную последовательность регистровых операций с числами 16.16 в адресном пространстве вызывающей задачи. [Растеризация I4](RASTER.md#поверхности-i4) входит в порт 36. Оба устройства реализованы в `computer/machine`. Формат D2IR и набор инструкций VM остаются прежними.
+## Networking and storage
 
-## Корпуса в VoxelCore
+The network adapter exposes available networks and the current connection. The OS chooses a network and stores its profiles. The host implements packet delivery and controls external access. [Port 41](DEVICES.md#signature-verification) provides verification operations. The guest selects the publisher and key.
 
-У D2, T40 и A14 по одному предмету и блоку на модель. [Описание корпуса](https://github.com/PekaProject/VoxelCore/blob/main/platforms/voxelcore/peka/modules/chassis.lua) задаёт расположение кнопок, отсека, USB и точек крепления. Младший пользовательский бит равен единице при снятой крышке. При первой установке с этим битом корпус остаётся пустым. После установки состав задают предметы в инвентаре блока.
+[USB port 44](../computer/README.md#usb) carries device messages and events. [Shared USB](HARDWARE.md#shared-usb) uses port 42 for directories and files. A host maps files to IDs. A guest assigns drive letters. Reconnecting invalidates the old handles.
 
-Для нового корпуса Shift при установке задаёт снятую крышку. При программной установке передайте `chassis.emptyState` вместе с поворотом в `block.place`. Выпавший после разборки корпус получает метку `peka:empty`. [Скрипт предмета](https://github.com/PekaProject/VoxelCore/blob/main/platforms/voxelcore/peka/scripts/case_item.lua) читает её до списания предмета движком.
+## D2H6 snapshots
 
-В инвентаре блока восемь ячеек для комплектующих и две для USB. Восьмая ячейка служит для сменного модуля. [Профиль машины](../computer/machine/hardware.lua) задаёт, какие носители принимает модуль. У дисковода поле `peka:inserted` хранит имя предмета дискеты и её данные. При [извлечении](https://github.com/PekaProject/VoxelCore/blob/main/platforms/voxelcore/peka/modules/bay.lua) на предмет возвращаются метка, номер тома и поля сторонних паков. Сектора остаются в хранилище мира.
+A snapshot saves [VM state](https://github.com/PekaProject/D2/blob/main/core/vm/context.lua), clocks, contexts and [devices](../computer/machine/hibernate.lua), including glyphs, pointer and hotspot. Committed disk writes survive a memory restore.
 
-[Модуль отрисовки](https://github.com/PekaProject/VoxelCore/blob/main/platforms/voxelcore/peka/modules/interior.lua) показывает крышку, индикатор питания, дисковод, дискету и флешки на общем скелете с кнопками. Под снятой крышкой видны установленные детали и вентиляторы. Для новой детали достаточно добавить узел и описать его отображение. Питание и замена носителей не меняют состояние блока.
+The [archive](../computer/machine/archive.lua) holds at most 128 MiB. It writes little-endian u32 and double values and length-prefixed strings. The last four bytes hold a CRC32 of the preceding data.
 
-Для каталога у каждого готового ПК есть скрытый блок с суффиксом `_preview`. Его модель собирают из того же шасси, крышки и дисковода. Ноутбук в каталоге раскрыт, в руке сложен.
+RAM uses 4 KiB pages. Zero pages and repeated words have dedicated encodings. Pages with an empty middle 2 KiB can store just their edges. Identical full pages refer to the first copy in the same region. The reader starts with zeroed memory.
 
-Моноблок A14 и открытый N12 в [схеме соединений](https://github.com/PekaProject/VoxelCore/blob/main/platforms/voxelcore/peka/modules/panels.lua) занимают по одной ячейке. Каждая служит источником сигнала для внешних устройств и содержит собственный экран на первом выходе. Конфликт двух источников на внешнем кабеле не затрагивает встроенные экраны.
+The board checks firmware, components and boot code before resuming. It verifies devices and disk generations again at handoff. Changing media or writing to a disk during validation prevents a restore. Network connections close and old socket IDs are retired.
 
-У [N12](https://github.com/PekaProject/VoxelCore/blob/main/platforms/voxelcore/peka/modules/notebook.lua) один предмет с фиксированным комплектом. Игрок меняет только дискету и USB-устройства. VoxelCore задаёт границы выбора в описании блока. Закрытое основание `n12` и скрытая форма `n12_open` используют одно шасси и один инвентарь. [Петли](https://github.com/PekaProject/VoxelCore/blob/main/platforms/voxelcore/peka/modules/hinge.lua) поворачивают крышку отдельно. Изображение и проекция указателя используют один угол наклона.
-
-У N12 дискета входит в корпус справа, флешки - слева. Над каждым разъёмом есть метка для нажатия сверху. Выступающую часть флешки можно выбрать за пределами блока через временную область `peka:usb_tip`. Она существует только у подключённого устройства при открытой крышке.
-
-При подборе N12 поле предмета `peka:notebook` получает номер машины и содержимое инвентаря с именами предметов и их данными. Для работы в руках создаётся временный инвентарь. При изменении настроек платы или первой записи на диск обновляется и предмет. При установке на стол мод восстанавливает инвентарь блока и списывает предмет, в том числе в творческом режиме.
-
-## Фоновая работа и физические экраны
-
-Пока чанк загружен, [планировщик M1](../computer/machine/pool.lua) выдаёт время и закрытым компьютерам. [Режим фона](https://github.com/PekaProject/VoxelCore/blob/main/docs/ASSEMBLY.md#что-происходит-с-питанием) хранится на плате. В одиночной игре VoxelCore отводит обычной очереди 1 мс на тик. Открытый ПК, его сетевые партнёры и ПК в режиме "Быстро" делят 9 мс на кадр. Время проверяется между квантами. Начатый запрос диска или вывод кадра может закончиться позже.
-
-Открытый ПК получает две доли времени после обслуживания сети, минимум треть. Остальные готовые ПК делят время поровну. Если программа уснула или выдала кадр, её остаток может использовать сосед в пределах своего лимита команд. После полного круга меняется первый ПК. Если время вышло раньше, следующий проход начинается с первого пропущенного ПК.
-
-У одного выхода может быть несколько [мониторов](GRAPHICS.md). Для них достаточно одной копии кадра. Рабочий стол PekOS использует первый выход, программа может подключить второй. Команды [D2 Graphics](RASTER.md) обрабатывает видеокарта, поэтому они доступны только после её установки.
-
-## Мультиплеер VoxelCore
-
-В [сетевой игре](https://github.com/PekaProject/VoxelCore/blob/main/docs/MULTIPLAYER.md) сервер управляет всеми ПК, дисками и локальной сетью M1. Открытые ПК делят время одного тика и передают видео и звук. ПК со зрителем пропускает обычную фоновую очередь. Число зрителей или клиентов в LAN не увеличивает квоту машины.
-
-При открытии мира [скрипт платформы](https://github.com/PekaProject/VoxelCore/blob/main/platforms/voxelcore/peka/scripts/world.lua) выбирает транспорт. [Адаптер Neutron](https://github.com/PekaProject/VoxelCore/blob/main/platforms/voxelcore/peka/modules/multiplayer/neutron.lua) связывает события движка с каналом Peka, сопоставляет соединение с игроком и вызывает планировщик. [Сервер](https://github.com/PekaProject/VoxelCore/blob/main/platforms/voxelcore/peka/modules/multiplayer/server.lua) ведёт сеансы и подписки, [правила мира](https://github.com/PekaProject/VoxelCore/blob/main/platforms/voxelcore/peka/modules/multiplayer/world.lua) проверяют операции с блоками, [клиент](https://github.com/PekaProject/VoxelCore/blob/main/platforms/voxelcore/peka/modules/multiplayer/client.lua) обслуживает HUD. В ядре D2 и плате M1 зависимостей от транспорта нет.
-
-## Minecraft
-
-Блок хранит состав компьютера, номер корпуса и ссылки на носители. [Сервер](https://github.com/PekaProject/Minecraft/blob/main/platforms/minecraft/src/main/java/dev/peka/minecraft/ServerHardware.java) игры запускает по одному M1 на включённый корпус. Ввод принимает от одного игрока. В одиночной игре экран читает готовый кадр из памяти, по сети [каждый зритель](https://github.com/PekaProject/Minecraft/blob/main/platforms/minecraft/src/main/java/dev/peka/minecraft/Broadcast.java) получает изменения от своего последнего подтверждённого кадра. Панели одной стены берут разные участки одной текстуры.
-
-При выгрузке чанка M1 засыпает. Запись снимка идёт в потоке компьютера. Пока она не закончится, другой корпус не может открыть тот же диск. После загрузки чанка программа продолжает работу с новыми подключениями к периферии.
-
-Кроме двух разъёмов для флешек, на шине USB есть внутренний контроллер `peka:dlink`. [D-Link](https://github.com/PekaProject/Minecraft/blob/main/docs/MINECRAFT-DLINK.md) передаёт программе список устройств, их состояние и события. Кабели Ethernet и D-Link могут занимать один блок. У каждой линии свой маршрут по загруженным чанкам. Универсальный адаптер и устройства других модов используют один интерфейс NeoForge. Контроллер отдаёт программе снимок сигналов. С предметами соседних блоков работает поток сервера.
-
-## Сеть M1
-
-Адаптер знает доступные сети и текущее подключение. [Драйвер PekOS](https://github.com/PekaProject/PekOS/blob/main/system/os/wifi.c) выбирает сеть, хранит до восьми профилей на загрузочном HDD и возобновляет подключение после сна. Загрузка другой ОС начинается с отключённым Wi-Fi.
-
-В [Minecraft](https://github.com/PekaProject/Minecraft/blob/main/docs/MINECRAFT.md#сеть) сетевые вызовы M1 обслуживает [сеть сохранения](https://github.com/PekaProject/Minecraft/blob/main/platforms/minecraft/src/main/java/dev/peka/minecraft/machine/Lan.java). В ней есть проводные линии, Wi-Fi и мировые адреса роутеров. Правила перенаправляют пакеты между виртуальными сетями внутри одного сохранения. HTTPS для каталога работает отдельно, по списку разрешённых адресов.
-
-В VoxelCore [локальная сеть](https://github.com/PekaProject/VoxelCore/blob/main/docs/NETWORK.md) передаёт пакеты между компьютерами в одном мире. Подключать сокеты игрока для неё не нужно. Если программа явно запрашивает внешнее соединение, роутер проверяет разрешение. Его хранит мод за пределами памяти виртуального ПК. Соединения и разрешения не переносятся между сеансами игры.
-
-Программа [update](https://github.com/PekaProject/PekOS/blob/main/system/os/update.c) запрашивает файлы через обычный сетевой адаптер. [Порт 41](ABI.md#устройства) проверяет подпись и считает SHA-256. Адрес и открытый ключ выбирает ОС. Ядро умеет [читать образ с HDD](https://github.com/PekaProject/PekOS/blob/main/docs/D2FS.md#обновление-из-файла) и применяет к нему те же правила, что к установочной дискете.
-
-Окно [Программы](https://github.com/PekaProject/PekOS/blob/main/system/desk/center.c) запускает тот же клиент через D2_LINK. [Каталог](https://github.com/PekaProject/PekOS/blob/main/system/os/catalog.c) объединяет источники, [установщик](https://github.com/PekaProject/PekOS/blob/main/system/os/applications.c) сверяет выпуск с установленной программой. Ядро применяет содержимое пакета и привязку издателя одной операцией D2FS. Пакеты [приложений](https://github.com/PekaProject/PekOS/blob/main/docs/APPS.md) не получают прав системного установщика.
-
-## Гибернация D2H6
-
-При выгрузке чанка сохраняются состояние [VM](https://github.com/PekaProject/D2/blob/main/core/vm/context.lua), часы, контексты и [устройства](../computer/machine/hibernate.lua), включая таблицу знаков, спрайт указателя и его точку нажатия. На диске остаются уже записанные данные. Восстановление памяти не откатывает диск.
-
-У настольного ПК путь к снимку задают координаты, а при восстановлении проверяется номер инвентаря. У N12 путь и проверка используют постоянный номер `serial`, полученный от первого инвентаря в этом мире. При закрытии крышки ПК освобождает память и устройства после успешной записи. При ошибке ноутбук на столе остаётся открытым, а сеанс из рук можно открыть повторно в том же мире до выхода.
-
-[Формат D2H6](../computer/machine/archive.lua) хранит u32 и double в little-endian, перед строкой записана длина. Последние четыре байта содержат CRC32 предшествующих данных. VoxelCore считает её встроенной функцией, в отдельном Peka Computer есть реализация на Lua.
-
-ОЗУ разбито на страницы по 4 КиБ. Нули и заливки одним словом кодируются отдельно. При пустых средних 2 КиБ можно записать только края страницы. Одинаковые полные страницы ссылаются на первую копию в пределах области. При чтении память изначально заполнена нулями.
-
-На один снимок отведено 128 МиБ, на мир 512 МиБ. [Модуль записи](https://github.com/PekaProject/VoxelCore/blob/main/platforms/voxelcore/peka/modules/publication.lua) чередует два файла. Предыдущий снимок остаётся доступен, пока новый не прошёл проверку. При нехватке ОЗУ можно освободить память и повторить запуск.
-
-При замене детали прежний снимок удаляется. После снятия процессора, активной планки ОЗУ или загрузочного носителя новый снимок до перезапуска не создаётся.
-
-При открытии мира ПК по очереди разбирают снимки небольшими порциями. M1 сверяет прошивку, состав ПК и загрузочную программу. Перед возобновлением работы плата повторно проверяет устройства и поколения дисков. Если за время проверки сменился носитель или на него записали данные, снимок не применяется. При успешном восстановлении сетевые соединения закрываются, номера старых сокетов больше не выдаются.
-
-Отдельно записаны активные слоты ОЗУ и число видеовыходов. Так при пробуждении не добавится память, которую установили на ходу, и не включится встроенная графика после снятия D2 Graphics.
-
-## Переносные устройства
-
-Ноутбук и [устройства сторонних паков](https://github.com/PekaProject/VoxelCore/blob/main/docs/DEVICE_API.md) используют общий [сеанс в руках](https://github.com/PekaProject/VoxelCore/blob/main/platforms/voxelcore/peka/modules/handheld.lua). Идентификатор и состав ПК хранятся в предмете. На время работы Peka создаёт инвентарь комплектующих и подключает его к обычному компьютеру M1. При закрытии экрана память освобождается после записи снимка. У каждого предмета отдельный HDD, неизменённые страницы читаются из заводского образа в мире.
-
-По умолчанию парк запускает прошивку M1. Пак может передать свою программу D2IR при регистрации устройства. Проверенный образ используется всеми экземплярами этой модели. Парк учитывает фактический размер её ОЗУ в общем лимите. Снимок хранит прошивку конкретного экземпляра и сверяет её даже после передачи управления ядру.
-
-## Внешние диски
-
-[Шина USB](https://github.com/PekaProject/VoxelCore/blob/main/docs/USB.md) принадлежит Peka Computer. Порт 44 передаёт ядру сообщения и события устройства. PekOS даёт программам вызов `D2_USB_IO`. Адаптер VoxelCore связывает предмет в корпусе с обработчиком из пака. Creative USB пользуется тем же интерфейсом, что и внешние устройства. VM и PekOS не разбирают команды мира.
-
-[Shared USB](HARDWARE.md#shared-usb) связывает предмет с обычной папкой внутри мира. Адаптер VoxelCore присваивает идентификаторы файлам и каталогам, PekOS сопоставляет их со своими записями D2FS и выбирает букву диска. Содержимое папки не входит в снимок ПК. После пробуждения номера подключений меняются.
-
-Сторонние паки регистрируют носители через [Disk API](https://github.com/PekaProject/VoxelCore/blob/main/docs/DISK_API.md) при загрузке мира. [Дисковод](https://github.com/PekaProject/VoxelCore/blob/main/platforms/voxelcore/peka/modules/storage.lua) открывает образ из пака только для чтения. У каждого привода своя позиция. В снимок входят размер и контрольная сумма образа. Копировать туда содержимое всего диска не нужно.
-
-Устройство носителей, шина и формат сохранения дисков описаны в [справочнике M1](HARDWARE.md).
+The snapshot records active RAM slots and output count separately. A restored session cannot gain RAM installed while running or switch to onboard graphics after removing D2 Graphics.

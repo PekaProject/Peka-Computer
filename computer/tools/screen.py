@@ -1,4 +1,4 @@
-"""Записать ровно один необработанный кадр RGBA от устройства Peka."""
+"""Save one raw RGBA frame from a Peka display."""
 
 import hashlib
 import struct

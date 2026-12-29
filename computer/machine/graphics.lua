@@ -1,4 +1,4 @@
--- Два выхода одной видеокарты. Состояние выделяется только при первом обращении
+-- Allocate the card's two outputs on demand.
 local bounded=require("vm.verify").bounded
 local Video=require("machine.video")
 local band,bor=bit.band,bit.bor
@@ -60,7 +60,7 @@ local function glyph(t,id)
     return stamp
 end
 
--- Пропускаем чистые строки и повторные кадры текстового режима
+-- Skip clean rows and duplicate text frames.
 local function text(pc,out,x,y,w,h,src,fontAddr,palette,count,size)
     local cpu=pc.cpu
     local stride=w*size
@@ -183,7 +183,7 @@ local function sprite(cpu,card,id,w,h,src)
     return 0
 end
 
--- Смешивание поверх непрозрачного экрана. Обрезка выполняется до обращения к памяти
+-- Clip before touching memory. The destination is opaque.
 local function draw(out,s,x,y,opacity,save)
     local left,top=math.max(x,0),math.max(y,0)
     local right,bottom=math.min(x+s.w,out.w),math.min(y+s.h,out.h)

@@ -28,7 +28,7 @@ static void text(int x, int y, const char *s, d2_u32 color) {
         int glyph=-1;
         if (c==0xd0 && *s) glyph=(d2_u8)*s++-0x90;
         else if (c>='0' && c<='9') glyph=(int)c-'0'+32;
-        else if (c=='K') glyph=10; /* Та же маска, что у кириллической К */
+        else if (c=='K') glyph=10; /* Also used for Cyrillic Ka. */
         else if (c!=' ') {
             for (int i=0; extra[i]; i++) {
                 if ((d2_u8)extra[i]==c) glyph=42+i;

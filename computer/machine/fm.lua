@@ -1,4 +1,4 @@
--- Двухоператорный FM. Время определяется числом стереопар на выходе
+-- Two-operator FM with time measured in stereo frames.
 local FM={rate=22400}
 FM.__index=FM
 local rate=FM.rate
@@ -136,7 +136,7 @@ local function event(self,status,a,b,p)
     if op==144 and b>0 then start(self,ch,a,b,p) end
 end
 
--- Огибающие интерполируются на коротких интервалах, фазы сохраняются между блоками
+-- Interpolate envelopes over short intervals and carry phase across blocks.
 local function envelope(o,release,n)
     local e=o.env
     if release then e=e*o.release^n
@@ -233,7 +233,7 @@ function FM:render(count)
     return table.concat(self.pcm,"",1,done)
 end
 
--- Для продолжения достаточно партитуры, положения и состояния работающих операторов
+-- Resume from the score, playback position and active operators.
 function FM:save(w)
     w:u(self.slot+(self.loop and 65536 or 0))
     w:u(self.hz)

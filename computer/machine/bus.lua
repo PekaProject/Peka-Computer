@@ -1,4 +1,4 @@
--- Порты видео и звука работают в обход диспетчера шины
+-- Video and audio ports bypass the bus dispatcher.
 local bounded=require("vm.verify").bounded
 local Disk=require("machine.sectors")
 local maxImage=require("vm.isa").limits.file
@@ -6,7 +6,7 @@ local USB=require("machine.usb")
 local Bus={}
 Bus.__index=Bus
 
--- Счётчик устройств сохраняется в снимке ПК, поэтому номера не повторяются после сна
+-- Keep the device counter in the snapshot so IDs can't repeat after resume.
 local function nextId(bus)
     assert(bus.sequence<2147483647,"Исчерпаны номера устройств")
     bus.sequence=bus.sequence+1
@@ -34,7 +34,7 @@ local function mount(bus,device,disk)
     device.caps=slot+(disk and ((disk.recovery or disk.store.readonly) and 1 or 3) or 0)
 end
 
--- Порядок перечисления остаётся таким же, как при включении с теми же деталями
+-- Enumerate in the same order as a cold boot with these parts.
 local function add(bus,kind,caps,value)
     local d={kind=kind,caps=caps,value=value,handle=nextId(bus),generation=0}
     local i=#bus.devices+1
@@ -117,7 +117,7 @@ function Bus:replace(floppy)
     mount(self,self.drive,floppy)
 end
 
--- Старые дескрипторы перестают действовать. Открытые носители остаются у ПК
+-- Invalidate handles but keep open media attached.
 function Bus:handoff(source)
     self.handles={}
     for _,d in ipairs(self.devices) do
@@ -146,7 +146,7 @@ function Bus:close()
     self.handles,self.devices,self.drive,self.hdd,self.secondary,self.usb={},{},nil,nil,nil,nil
 end
 
--- Порт 43. Нулевой дескриптор описывает саму плату
+-- Handle 0 on port 43 describes the board itself.
 function Bus:describe(cpu,addr,version)
     if not bounded(addr,0,cpu.size-64) then return -2 end
     local s=cpu:read(addr,12)
@@ -198,7 +198,7 @@ function Bus:request(cpu,port,arg)
     if d.disk.uncertain then return -6 end
     local op=word(s,13)
     local sector,count,addr=word(s,21),word(s,25),word(s,29)
-    -- Сквозная запись. После успешного ответа отложенных изменений нет
+    -- Write through before reporting success.
     if op==3 then return sector+count+addr==0 and 0 or -2 end
     if op~=1 and op~=2 then return -1 end
     if count<1 or count>Disk.limit or sector>d.value-count or addr>cpu.size-count*Disk.sector then return -2 end
@@ -206,7 +206,7 @@ function Bus:request(cpu,port,arg)
     return {handle=id,epoch=d.generation,sector=sector,count=count,addr=addr,writing=op==2,remaining=count*8}
 end
 
--- Хост может опросить привод раз в несколько тиков. Сохраняем самый дальний переход
+-- Hosts can poll less often than once per tick. Keep the longest seek.
 function Bus.access(d,sector,count)
     local distance=math.abs(sector-(d.head or 0))
     d.travel=math.max(distance,d.travel or 0)
@@ -222,7 +222,7 @@ local function perform(d,cpu,r)
     return r.count
 end
 
--- Прежде чем обращаться к хосту, собираем бюджет всего запроса
+-- Wait for enough budget to finish the entire request before calling the host.
 function Bus:step(cpu,r,credit)
     local cost=math.min(credit,r.remaining)
     r.remaining=r.remaining-cost

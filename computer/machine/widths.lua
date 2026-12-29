@@ -1,6 +1,6 @@
--- Unicode 16.0.0, UnicodeData.txt (Mn, Me, Cf) и EastAsianWidth.txt (W, F)
--- https://www.unicode.org/Public/16.0.0/ucd/   Лицензия в computer/licenses/Unicode.txt
--- В терминале средние и конечные чамо примыкают к предыдущей букве, мягкий перенос занимает ячейку
+-- Unicode 16.0.0, UnicodeData.txt (Mn, Me, Cf) and EastAsianWidth.txt (W, F).
+-- https://www.unicode.org/Public/16.0.0/ucd/ License in computer/licenses/Unicode.txt. Medial and
+-- final Jamo join the previous character. Soft hyphen takes one cell.
 return {zero={
     0x300,0x36f,0x483,0x489,0x591,0x5bd,0x5bf,0x5bf,0x5c1,0x5c2,0x5c4,0x5c5,
     0x5c7,0x5c7,0x600,0x605,0x610,0x61a,0x61c,0x61c,0x64b,0x65f,0x670,0x670,

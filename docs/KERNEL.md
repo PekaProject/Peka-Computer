@@ -1,69 +1,61 @@
-# Своя ОС для Peka
+# Writing a kernel for the M1
 
-BIOS может запустить любое ядро в формате [D2IR](https://github.com/PekaProject/D2/blob/main/docs/D2IR.md). На диске достаточно [загрузочной записи D2B1](BIOS.md#формат-d2b1) и самой программы. Если вы хотите собрать ядро прямо в PekOS, на диске Dev есть [пример для дискеты](https://github.com/PekaProject/PekOS/blob/main/docs/DEVELOPMENT.md#своё-меню-и-своё-ядро).
+English · [Русский](ru/KERNEL.md)
 
-## Рабочий пример
+The BIOS boots a [D2IR](https://github.com/PekaProject/D2/blob/main/docs/D2IR.md) program from a disk containing a [D2B1 record](BIOS.md#d2b1-format) and the image itself.
 
-[Пример](../computer/examples/kernel/main.c) запускает дочерний процесс и выдаёт ему доступ к последовательному порту. Затем выводит текст своим [шрифтом](../computer/examples/kernel/font.h) в сетке 40×15 и загружает указатель в видеокарту. Для сборки нужны [d2cc](https://github.com/PekaProject/D2/blob/main/docs/D2CC.md#сборка) и LuaJIT.
+## Running the example
 
-```sh
-task kernel
-task --dir ../Standalone play -- --disk ../Computer/build/kernel.img
-```
-
-В последовательный порт придёт буква `K`, на экране появится `D2B1 + IPC + SERIAL OK`. Подключите устройство к корпусу. Пример покажет его [протокол USB](https://github.com/PekaProject/VoxelCore/blob/main/docs/USB.md#своё-ядро). В VoxelCore нажмите физическую W, чтобы открыть поле для рисования. Левая кнопка мыши ставит метку под центром указателя, Esc возвращает к тексту.
-
-## Мод со своим диском
+The [sample kernel](../computer/examples/kernel/main.c) starts a child process and grants it access to the serial port. It displays text in a 40×15 grid with [its own font](../computer/examples/kernel/font.h) and uploads a pointer to the graphics card. Install [d2cc](https://github.com/PekaProject/D2/blob/main/docs/D2CC.md#building-the-compiler) and LuaJIT.
 
 ```sh
-task --dir ../VoxelCore demo -- --boot ../Computer/build/kernel.img
-task --dir ../VoxelCore package -- --boot ../Computer/build/kernel.img --boot-label "Kernel SDK"
+task test:kernel
 ```
 
-`--boot` подставляет ваш загрузочный образ D2B1 объёмом до 16 МиБ в привод готового ПК. Сборка использует прошивку M1 и SDK компьютера. Каталог `system/` с исходниками PekOS ей не нужен. Результат находится в `build/custom/content/peka` и `dist/Peka-<версия>-custom.zip`. Указанное имя видно в инвентаре. Без `--boot` мод поставляется с установщиком PekOS.
+The test reads `K` from the serial port and checks the screen for `D2B1 + IPC + SERIAL OK`. To boot `build/kernel.img` in your own application, try the [LuaJIT host](PLATFORM.md).
 
-В одном мире используйте одну сборку мода. Если на HDD уже есть ОС, выберите FDD в меню загрузки M1. Смена содержимого поставки не перезаписывает пользовательские диски.
+With input connected, press the physical W key to draw. Left-click to mark a pixel under the pointer and press Esc to return to text. Plugging in a device shows its [USB protocol](../computer/sdk/include/d2_usb.h).
 
-## Как загружается приложение
+## How the child process starts
 
-1. Сразу за последним сектором [ядра](../computer/examples/kernel/main.c) лежит второй образ D2B1. Смещения в его загрузочной записи отсчитываются от её начала. Для сборки такого диска вручную у [task disk](../computer/tools/disk.py) есть параметр `--child`
-2. Ядро проверяет длину и контрольную сумму [приложения](../computer/examples/kernel/child.c). `d2_validate` проверяет D2IR и возвращает размер требуемой ОЗУ. `D2_CREATE` выделяет 128 КиБ и создаёт процесс без прав на устройства
-3. Приложение проверяет, что диск и последовательный порт недоступны. Через собственный системный вызов 42 оно запрашивает у ядра право на порт
-4. Ядро выдаёт разрешение. Приложение отправляет байт `K` и возвращает 0. Ядро освобождает память процесса, выводит результат и засыпает
+1. A second D2B1 image follows the kernel's last sector. Its offsets are relative to its own record. Use `--child` with [task disk](../computer/tools/disk.py) to build one.
+2. The kernel checks the [child image](../computer/examples/kernel/child.c) length and checksum. `d2_validate` verifies D2IR and reports the RAM requirement. `D2_CREATE` allocates 128 KiB without device permissions.
+3. The child checks that it cannot access either the disk or the serial port, then requests serial access with its own system call 42.
+4. The kernel grants access. The child sends `K` and returns 0. The kernel releases the process, prints the result and sleeps.
 
-Проверка `task test:kernel` также проверяет отказ при повреждении кода на копии носителя.
+`task test:kernel` also verifies that the kernel rejects a corrupted copy.
 
-Для собственной программы с одной точкой входа `int main(void)` и без дочерней задачи достаточно
+For a program with one `int main(void)` entry point and no child, use the following commands.
 
 ```sh
 task cc -- computer/examples/hello.c --ram 262144 -o build/guest.d2
 task disk -- build/guest.d2 --medium data -o build/guest.img
 ```
 
-В готовый образ включите собственный установщик, если хотите записывать ОС с него на HDD. BIOS считывает готовую программу с носителя. Сам он ничего на HDD не устанавливает.
+To install an OS to a hard disk, include the installer on your boot image. The BIOS only loads the program.
 
-## Порты ядра
+## Kernel ports
 
-- Для штатного выключения опрашивайте [порт 39](ABI.md) из ядра через `d2_sys(D2_MACHINE_POWER,D2_POWER_BUTTON)`. Первый вызов включает обработку короткого нажатия. Результат 1 означает одно ожидающее нажатие, 0 - его отсутствие. Чтение сбрасывает флаг. В PekOS через `D2_POWER` кнопку читает активная оболочка или штатный установщик на загрузочной дискете. Установщику разрешены только опрос кнопки и выключение. Встроенный редактор командной строки возвращает `D2_POWER_PRESSED`, чтобы оболочка могла завершить работу во время ожидания ввода
-- После сохранения данных вызовите `d2_sys(D2_MACHINE_POWER,D2_POWER_OFF)` для отключения или `d2_sys(D2_MACHINE_POWER,D2_RESTART)` для перезагрузки. При успехе управление к программе не возвращается. Удержание кнопки на корпусе отключает питание независимо от ответа ядра
-- [d2.h](../computer/sdk/d2.h) даёт доступ к часам, ожиданию, вводу, пикселям и звуку. [d2_video.h](../computer/sdk/include/d2_video.h) описывает текстовый режим, видеопамять и рисование.
-- [d2_devices.h](../computer/sdk/include/d2_devices.h) перечисляет устройства с нуля через порт 22. Порт 25 возвращает дескриптор загрузочного устройства. Для порта 23 используйте актуальное поколение и передавайте по 1-32 сектора. Только BIOS может выполнить переход через порт 24.
-- [d2_process.h](../computer/sdk/include/d2_process.h) описывает изолированные контексты. Управление через 32 доступно первому образу с диска. Порт 33 передаёт запрос дочерней программы ядру. Номера и смысл запросов определяет разработчик ядра.
+- Poll [port 39](ABI.md) with `d2_sys(D2_MACHINE_POWER,D2_POWER_BUTTON)`. The first call enables short presses. Reading returns 1 for a pending press or 0 otherwise and clears the flag.
+- After saving data, use `d2_sys(D2_MACHINE_POWER,D2_POWER_OFF)` or `d2_sys(D2_MACHINE_POWER,D2_RESTART)`. Success never returns. A long press cuts power independently of the kernel.
+- [d2.h](../computer/sdk/d2.h) covers clocks, sleep, input, pixels and sound. [d2_video.h](../computer/sdk/include/d2_video.h) covers text mode, video memory and drawing.
+- [d2_devices.h](../computer/sdk/include/d2_devices.h) enumerates devices from zero on port 22. Port 25 identifies the boot device. Use its current generation for transfers of 1-32 sectors on port 23. Only firmware can hand off through port 24.
+- [d2_process.h](../computer/sdk/include/d2_process.h) defines isolated contexts. The first image loaded from disk controls them through port 32. Children send requests to the kernel on port 33. Your kernel assigns request numbers and meanings.
 
-| Операция `d2_control` | Поля и результат |
+| `d2_control` operation | Fields and result |
 | --- | --- |
-| `D2_VALIDATE` | `id=0`, `rights=0`, адрес и размер D2IR. Проверка возвращает требуемую ОЗУ в байтах без запуска программы |
-| `D2_CREATE` | Свободный `id` от 1 до 16, адрес и размер D2IR, маска `rights`. При нехватке ОЗУ в `value` записан требуемый объём, в `bytes` доступный. Копирование и проверка учитываются в бюджете |
-| `D2_RUN` | Адрес и размер `d2_mailbox`, квант 1-262144 в `value`. Возвращает `D2_QUANTUM`, `D2_EXIT`, `D2_FAULT`, `D2_REQUEST` или `D2_SLEEPING`. При завершении в `value` код, при сне - оставшиеся мс, при аварии - причина `D2_FAULT_*` |
-| `D2_REPLY` | Ответ на остановленный запрос. В `value` результат, `address` и `bytes` описывают данные в памяти ядра до предела получателя |
-| `D2_KILL` | Освобождает выбранный контекст, включая ожидающий ответа |
-| `D2_AVAILABLE` | Оставшиеся байты с учётом общей квоты |
-| `D2_GRANT` | Заменяет разрешения контекста, ноль отзывает все четыре группы |
-| `D2_RESET_IO` | Сбрасывает выбранные устройства для всего ПК. Не требуется при обычной передаче прав |
-| `D2_TASK_INFO` | `id` существующего процесса, `address` в памяти ядра и `bytes=12`. Записывает размер памяти, младшее и старшее слова счётчика шагов D2IR. Версия запроса 2 |
+| `D2_VALIDATE` | `id=0`, `rights=0`, image address and size. Returns the RAM requirement in bytes without running code |
+| `D2_CREATE` | Free `id` in 1-16, image address and size, `rights` mask. On insufficient RAM, `value` reports required bytes and `bytes` reports available space. Copying and validation consume budget |
+| `D2_RUN` | Address and size of `d2_mailbox`, quantum 1-262144 in `value`. Returns `D2_QUANTUM`, `D2_EXIT`, `D2_FAULT`, `D2_REQUEST` or `D2_SLEEPING`. Read `value` for exit code, fault code or remaining sleep in ms |
+| `D2_REPLY` | Resume a pending request with a result in `value`. `address` and `bytes` specify kernel data within the receiver's limit |
+| `D2_KILL` | Free a context even if it is waiting for a reply |
+| `D2_AVAILABLE` | Remaining bytes after the pool quota |
+| `D2_GRANT` | Replace permissions. Zero revokes all four groups |
+| `D2_RESET_IO` | Reset selected devices for the whole machine. Ordinary permission changes do not require a reset |
+| `D2_TASK_INFO` | Existing process `id`, kernel `address` and `bytes=12`. Writes memory size and the low and high words of the D2IR step counter. Request version 2 |
 
-При `D2_FAULT` поле `value` уточняет причину. Значения из [d2_process.h](../computer/sdk/include/d2_process.h) от -201 до -207 соответствуют выходу за границы памяти, делению на ноль, преобразованию числа, переполнению стека, неверной сигнатуре, неверному контексту и `trap`. Для другой причины предусмотрено -200. PekOS передаёт этот код вызывающему процессу. Ошибка чтения или записи имеет отдельный код -5.
+On `D2_FAULT`, `value` identifies the cause. Codes -201 through -207 mean memory bounds, division by zero, conversion, stack overflow, signature, context and `trap` respectively. Other causes use -200. I/O errors use -5.
 
-В протоколе версии 2 маска `rights` объединяет `D2_IO_VIDEO` (1), `D2_IO_INPUT` (2), `D2_IO_SOUND` (4), `D2_IO_SERIAL` (8). Несколько контекстов могут получить одну группу. Разрешение видео даёт прямой доступ к общей видеокарте, включая [порт 36](RASTER.md). Указатели команды читаются только в памяти вызывающего процесса. Разделение на окна обеспечивает оконная среда. Время, сон, обращение к ядру и [операции 16.16 в собственной памяти](FIXED.md) доступны без маски. Сырая шина и управление остальными контекстами недоступны даже с `D2_IO_ALL`.
+Version 2 combines `D2_IO_VIDEO` (1), `D2_IO_INPUT` (2), `D2_IO_SOUND` (4) and `D2_IO_SERIAL` (8). Multiple contexts may hold a group. Video access includes the shared graphics card and [port 36](RASTER.md). The card reads command pointers from the caller's memory. The window system manages window boundaries. Time, sleep, kernel requests and [16.16 operations in private memory](FIXED.md) require no mask. Even `D2_IO_ALL` excludes raw bus access and control of other contexts.
 
-Оба адресных пространства изолированы. При запросе `d2_request` копируются восемь слов заголовка и до 32768 байт. Указатель `address` в полученной структуре уже указывает на копию в ящике ядра. Ядро проверяет длину и смысл данных и отвечает через `D2_REPLY`. Контекст нельзя запустить снова до ответа. Длительное ожидание всех процессов оформляйте через `d2_sleep_ms`, чтобы не занимать фоновый бюджет. Отрицательный ответ самого порта управления означает ошибку запроса.
+`d2_request` copies eight header words and up to 32768 bytes between isolated address spaces. The received `address` points to the copy in the kernel mailbox. Check the length and contents and reply with `D2_REPLY` before running the context again. When all processes are waiting, call `d2_sleep_ms` to yield the CPU. A negative return from the control port itself indicates a bad request.

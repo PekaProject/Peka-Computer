@@ -1,4 +1,4 @@
--- Палитра и промежуточный буфер выделяются один раз на видеокарту
+-- Reuse the palette and scratch buffer for the lifetime of the card.
 local Indexed={}
 Indexed.__index=Indexed
 
@@ -15,7 +15,7 @@ end
 function Indexed:convert(cpu,address)
     local count=self.count
     assert(address>=0 and address<=cpu.size-count,"Кадр за пределами памяти")
-    -- Код цвета - байт, поэтому смещение последнего канала не превышает 767
+    -- A byte index puts the last RGB component at offset 767.
     local colors,pixels,indices=self.colors.bytes,self.pixels.bytes,cpu.owner.bytes
     for i=0,count-1 do
         local c=indices[address+i]*3

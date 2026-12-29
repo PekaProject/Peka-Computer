@@ -1,20 +1,45 @@
-# Peka в своём приложении
+# Running an M1 in LuaJIT
 
-Для выполнения готовой программы нужен [D2](https://github.com/PekaProject/D2). В этом режиме приложение отвечает за устройства. В [примере на LuaJIT](https://github.com/PekaProject/D2/blob/main/examples/d2/host.lua) хост принимает команды от двух независимых экземпляров одного образа.
+English · [Русский](ru/PLATFORM.md)
 
-Если нужны BIOS, диски и видео, подключите [Peka Computer](../computer/README.md). Плата M1 использует тот же D2. Реализация хоста для LuaJIT лежит в [computer/host](../computer/host/peka.lua).
+A program that only needs a few ports can run on [D2 alone](https://github.com/PekaProject/D2/blob/main/examples/d2/host.lua). For an M1 with firmware, disks and a display, use the [Computer host](../computer/host/peka.lua).
 
-## Свой диск
+## Booting a disk
 
-Выполните из корня Computer
+Run `task test:kernel` from the repository root. This builds the BIOS and `build/kernel.img`. With LuaJIT 2.1, run the following from the same directory.
 
-```sh
-task test:kernel
-task package
+```lua
+local platform = dofile("computer/host/peka.lua")
+local disk = assert(io.open("build/kernel.img", "rb"))
+local floppy = platform.sectors.memory(disk:read("*a"), 32768, true)
+disk:close()
+
+local now = 0
+local pc, pool = platform.boot(platform.hardware.factory, {
+    clock = function() return now end,
+    floppy = floppy,
+    settings = 2,
+})
+
+for i = 1, 600 do
+    local state, used, value = pc:run(32768)
+    if state == "sleep" then
+        now = now + value + 0.001
+    elseif state == "frame" and not pc.bios then
+        break
+    elseif state == "fault" or state == "halt" then
+        error(tostring(value))
+    end
+end
+
+print(pc.serial)
+pool:clear()
 ```
 
-Проверка загрузит [ядро](KERNEL.md) с диска и передаст управление программе через BIOS. Архив появится в dist. Внутри лежит образ build/kernel.img. Его можно открыть в [Standalone](https://github.com/PekaProject/Standalone) или установить в [VoxelCore](https://github.com/PekaProject/VoxelCore).
+You should see `K`. The [kernel](KERNEL.md) has started a process and given it the serial port. Change `floppy` to boot a different D2B1 image.
 
-## Рабочий стол
+This example skips the boot menu (`settings = 2`), advances a simulated clock on sleep and stops after the kernel's first frame. The loop bound keeps a broken image from hanging the host. A real application supplies a clock in seconds, forwards input and displays each frame.
 
-[PekOS](https://github.com/PekaProject/PekOS) поставляется как диск. Для запуска хосту нужно предоставить накопитель, часы, экран и события ввода. Пример загрузки есть в [консольном клиенте](https://github.com/PekaProject/Standalone/blob/main/platforms/standalone/console.lua).
+Use `task package` to put the VM, M1, BIOS and sample disk in a single archive under `dist/`. The same script works from its root.
+
+[Host interface](../computer/README.md) · [M1 architecture](ARCHITECTURE.md) · [Disk format](BIOS.md#d2b1-format)

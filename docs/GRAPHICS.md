@@ -1,63 +1,54 @@
-# Мониторы и видеостены
+# M1 video outputs
 
-Поставьте несколько видеопанелей `peka:monitor` прямоугольником, лицом в одну сторону. Достаточно подвести D-Link к любой из них. Если системный блок касается панели, кабель не нужен. У стены с отверстием или выступом единого экрана не будет.
+English · [Русский](ru/GRAPHICS.md)
 
-Встроенное видео M1 выдаёт одну картинку на все экраны. У D2 Graphics есть второй выход. Ctrl + ПКМ по панели переключает всю стену. Если после переключения экран чёрный, вернитесь к первому выходу. BIOS и рабочий стол PekOS используют только его.
+Onboard M1 graphics provides one output. D2 Graphics adds a second. A host can show one frame on multiple displays connected to the same output.
 
-## Повторить в игре
+## Programming the card
 
-Выполните `task --dir ../VoxelCore os -- --monitors` из корня проекта. Во временном мире появятся две стены и монитор. Нажмите Ctrl + ПКМ по клавиатуре, выберите FDD 0 в BIOS и нажмите Esc в установщике. Введите `video` и вернитесь в мир по Shift + Esc.
+[D2 Graphics](RASTER.md) adds port 36 for indexed textures and depth buffers in application memory. Check `d2_raster_caps()` before using it. Presentation works the same on both cards.
 
-[Программа](https://github.com/PekaProject/PekOS/blob/main/system/examples/os/video.c) выводит разную картинку на каждую стену. Маленький монитор дублирует первую. Чтобы переместить перекрестие, нажмите ПКМ по клавиатуре, настройте вид и подтвердите его по Enter. Щёлкните ЛКМ на изображении. ПКМ убирает перекрестие.
+The [SDK](../computer/sdk/include/d2_video.h) sends a 48-byte `d2_video` to port 34. Its twelve little-endian 32-bit words are `size, version, op, output, x, y, w, h, src, a, b, c`. Set size to 48 and version to 1. Coordinates x and y are signed and start at the top left. Units are pixels except for monitor sizes in blocks.
 
-## Как собирается стена
+`d2_mode_info` reports the output count in `a`. Outputs are 0 and 1. Onboard graphics returns -1 for output 1. Success returns 0, end of list -1, invalid parameters -2 and insufficient sprite memory -7. The focus query returns an output number.
 
-При изменении соседних блоков [модуль мониторов](https://github.com/PekaProject/VoxelCore/blob/main/platforms/voxelcore/peka/modules/monitors.lua) заново ищет прямоугольники. Если разделить стену надвое, к каждой части придётся подвести кабель. Номер выхода хранится в каждом блоке стены.
-
-У каждого активного выхода один Canvas. Его используют и копии изображения, и открытое окно монитора. Когда поблизости нет игроков, фоновый ПК продолжает вычисления, но пропускает загрузку кадров в Canvas. При возвращении игрок увидит последний готовый кадр.
-
-## Для программ
-
-На [D2 Graphics](RASTER.md) к обычным операциям добавляется порт 36. Он работает с индексными текстурами и буфером глубины в ОЗУ приложения. Выберите его по `d2_raster_caps()`. Порядок показа кадра и подключение мониторов одинаковы на всех картах.
-
-[SDK](../computer/sdk/include/d2_video.h) использует порт 34 и 48-байтную структуру `d2_video`. Поля представляют собой 12 слов little-endian по 32 бита в порядке `size, version, op, output, x, y, w, h, src, a, b, c`. Размер 48, версия 1, координаты x и y знаковые. В API выходы имеют номера 0 и 1. Операция `d2_mode_info` возвращает в поле `a` число доступных выходов. M1 возвращает -1 при обращении к выходу 1. Начало координат в левом верхнем углу. Координаты и размеры задаются в пикселях, для мониторов - в блоках. Успех возвращает 0, конец списка -1, ошибка параметров -2, нехватка памяти спрайтов -7. Запрос фокуса возвращает номер выхода.
-
-| Команда | SDK | Семантика |
+| Op | SDK | Behavior |
 | --- | --- | --- |
-| 1 | `d2_text_screen` | Публикует 80×25 двухбайтовых ячеек в 640×400. Младший байт - номер глифа, старший - фон и передний план по четыре бита. Шрифт до 256 глифов 8×16, 16 цветов RGB. Отрицательная координата скрывает курсор |
-| 2 | `d2_video_mode` | Выбирает режим, очищает видеопамять чёрным и убирает указатель |
-| 3 | `d2_rect` | Заполняет прямоугольник цветом RGBA, R в младшем байте |
-| 4 | `d2_copy_rect` | Переносит область внутри одного выхода, включая перекрывающиеся прямоугольники |
-| 5 | `d2_upload` | Копирует RGBA из ОЗУ с шагом строки в байтах. Нулевой шаг означает плотные строки |
-| 6 | `d2_sprite` | Загружает один из 32 общих спрайтов до 128×128, суммарно до 512 КиБ. Размер 0×0 освобождает слот |
-| 7 | `d2_draw` | Обрезает спрайт по экрану и смешивает по каналу A и общей непрозрачности 0-255 |
-| 8 | `d2_cursor` | Задаёт указатель и горячую точку внутри спрайта. Слот -1 скрывает указатель. Пиксели под ним сохраняются |
-| 9 | `d2_show` | Публикует изменённую видеопамять. Повторный вызов без изменений не создаёт кадра |
-| 10 | `d2_mode_info` | По номеру от 0 возвращает ширину, высоту, число выходов, число режимов и предел памяти спрайтов |
-| 11 | `d2_output_frame` | Снимок RGBA или INDEX8 с палитрой на выбранный выход, формат буфера как у порта 26 |
-| 12 | `d2_monitor_info` | По номеру внешней панели от 0 возвращает размеры прямоугольника в блоках |
-| 13 | `d2_video_focus` | Выход, в который поступают клики. При отсутствии фокуса возвращает 0 |
-| 14 | `d2_unicode_screen` | Сетка из ячеек `d2_cell` по 16 байт, локальный шрифт и палитра из 16 записей RGB |
-| 15 | `d2_pointer_sprite` | Общий указатель мыши. Номер спрайта и точка нажатия внутри него. Слот -1 скрывает указатель |
-| 16 | `d2_charset` | Таблица соответствия номеров глифов кодам Unicode, до 256 записей на выход |
+| 1 | `d2_text_screen` | Present 80×25 two-byte cells at 640×400. The low byte selects a glyph, the high byte holds two four-bit colors. Up to 256 glyphs of 8×16 pixels and 16 RGB colors. A negative coordinate hides the caret |
+| 2 | `d2_video_mode` | Set a mode, clear video memory to black and hide the pointer |
+| 3 | `d2_rect` | Fill a rectangle in RGBA, red in the low byte |
+| 4 | `d2_copy_rect` | Copy within one output, allowing overlap |
+| 5 | `d2_upload` | Upload RGBA with a byte stride. Zero means tightly packed rows |
+| 6 | `d2_sprite` | Upload one of 32 shared sprites up to 128×128, 512 KiB total. Size 0×0 releases a slot |
+| 7 | `d2_draw` | Clip a sprite to the screen and blend using alpha and global opacity 0-255 |
+| 8 | `d2_cursor` | Set a sprite and hotspot. Slot -1 hides it. Preserve the underlying pixels |
+| 9 | `d2_show` | Publish changed video memory. Calling again with no changes produces no frame |
+| 10 | `d2_mode_info` | Query width, height, output count, mode count and sprite memory limit by zero-based mode index |
+| 11 | `d2_output_frame` | Send a snapshot to one output as RGBA or INDEX8 with a palette, using port 26's layout |
+| 12 | `d2_monitor_info` | Get the display rectangle in blocks by zero-based external display index |
+| 13 | `d2_video_focus` | Return the output receiving clicks, or 0 without focus |
+| 14 | `d2_unicode_screen` | Present a grid of 16-byte `d2_cell` entries, a local font and 16 RGB palette entries |
+| 15 | `d2_pointer_sprite` | Set the shared mouse pointer and hotspot in the sprite. Slot -1 hides it |
+| 16 | `d2_charset` | Map glyphs to Unicode, up to 256 entries per output |
 
-Режимы карты - 320×200, 320×240, 400×300, 512×384, 640×400, 640×480, 800×500, 960×600, 1024×640, 128×128 и 204×128. Прямоугольники заливки, копирования и загрузки должны полностью помещаться на экране. Память выделяется по требованию. Видеобуфер максимального размера занимает 1 228 800 байт на выход, дополнительно нужны опубликованный снимок и при подключении панелей текстура. Гостю доступны только проверенные команды. При смене приложения карта сбрасывает видеопамять и спрайты.
+[Modes](../computer/machine/video.lua) in enumeration order are 320×200, 320×240, 400×300, 512×384, 640×400, 640×480, 800×500, 960×600, 1024×640, 128×128 and 204×128.
 
-Команды первичного представления кадра завершают текущий вызов ПК событием `frame`. Снимок второго выхода доступен через `pc:output(1)` и не увеличивает счётчик первого. Порт 34 списывает стоимость пропорционально размеру, остаток переносится на следующий квант. Кэш текстового режима повторно растеризует изменённые строки и строки с курсором. Передача в Canvas происходит при изменении снимка или подключении первого экрана. Уже переданный статичный кадр не загружается на каждом тике.
+Fill, copy and upload rectangles must fit entirely on screen. The card allocates memory on demand. A 1024×640 RGBA buffer uses 2,621,440 bytes per output plus a separate snapshot and any host texture. Switching applications resets video memory and sprites.
 
-## Указатель мыши
+Presenting the primary output yields `frame`. Read the second with `pc:output(1)` without advancing the first output's counter. Port 34 charges by size and carries remaining cost into the next slice. Text mode redraws changed rows and rows containing the caret.
 
-Команда 8 кладёт спрайт в публикуемый кадр. Его видят все подключённые мониторы. Команда 15 оставляет кадр без изменений. В режиме захвата VoxelCore сам перемещает спрайт за мышью игрока, даже когда гость спит. Загрузите рисунок через `d2_sprite`, выберите `d2_pointer_sprite(slot, hot_x, hot_y)` и включите `d2_pointer_mode(11, 100)`. В PekOS [рисунки](https://github.com/PekaProject/PekOS/blob/main/system/desk/pointer.h) входят в сборку рабочего стола и установщика.
+## Mouse pointer
 
-## Текст и ПЗУ шрифта
+Op 8 composites the sprite into the published frame for every display. Op 15 leaves the image untouched so the host can move the pointer while the guest sleeps. Upload it with `d2_sprite`, select `d2_pointer_sprite(slot, hot_x, hot_y)` and enable `d2_pointer_mode(11, 100)`.
 
-`d2_text_grid` принимает число столбцов и строк. Сетка с ячейкой 8×16 должна давать один из режимов карты. Например, 40×15 даёт 320×240. `d2_text_screen` и `d2_unicode_screen` выбирают 80×25. Гость передаёт свой шрифт от 1 до 256 знаков, по 16 байт на знак. Для консоли без окна передайте через `d2_charset` ещё и массив 32-битных кодов Unicode в порядке глифов. Это не меняет пиксели на экране. Пример есть в [ядре](../computer/examples/kernel/main.c).
+## Text and font ROM
 
-[Порт 38](ABI.md) принимает адрес `d2_glyph` из [d2_video.h](../computer/sdk/include/d2_video.h). Первый `unsigned` содержит скаляр Unicode, следующие 32 байта - 16 строк по две маски, старший бит слева. Узкий глиф находится в левой половине. Возвращаемое значение даёт число ячеек, 0 для наложения, 1 или 2 для обычного знака. Недопустимый код или буфер за границей ОЗУ дают -2.
+`d2_text_grid` takes columns and rows. The 8×16 cell grid must fit a supported mode exactly. For example, 40×15 gives 320×240. `d2_text_screen` and `d2_unicode_screen` choose 80×25. Supply 1-256 glyphs at 16 bytes each. For console output use `d2_charset` to send 32-bit Unicode values in glyph order without changing any pixels. See the [sample kernel](../computer/examples/kernel/main.c).
 
-Команда 14 читает четыре 32-битных поля на ячейку. `symbol` содержит скаляр или `D2_LOCAL | номер` в локальном шрифте 8×16. У широкого знака обе ячейки содержат `D2_WIDE`, правая дополнительно `D2_TRAIL`. `mark` содержит код наложения или ноль. `fg` и `bg` принимают `0xRRGGBB` или `D2_INDEX | номер`. Атрибуты `D2_BOLD`, `D2_DIM`, `D2_ITALIC`, `D2_UNDERLINE` и `D2_STRIKE` входят в `fg`. Пример использования в [консоли](https://github.com/PekaProject/PekOS/blob/main/system/os/console.c).
+[Port 38](ABI.md) takes a `d2_glyph` address from [d2_video.h](../computer/sdk/include/d2_video.h). The first unsigned word is a Unicode scalar. The next 32 bytes hold 16 pairs of masks, high bit on the left. A narrow glyph occupies the left half. The return value is the cell width, 0 for combining marks or 1 or 2 for ordinary glyphs. An invalid scalar or buffer returns -2.
 
-## Проверки
+Op 14 reads four 32-bit fields per cell. `symbol` is a Unicode scalar or `D2_LOCAL | index` in the local 8×16 font. Set `D2_WIDE` in both cells of a wide character and `D2_TRAIL` in the right cell. `mark` is a combining mark or zero. `fg` and `bg` accept `0xRRGGBB` or `D2_INDEX | index`. Store `D2_BOLD`, `D2_DIM`, `D2_ITALIC`, `D2_UNDERLINE` and `D2_STRIKE` in `fg`.
 
-- `task test -- --suites graphics` сверяет отдельные пиксели, режимы, курсор, прозрачность, ошибки, разделение выходов и бюджет
-- `task test -- --suites panels` проверяет 64 формы соединений, прямоугольник 16×10, неполные стены, разделение, конфликт источников и отключение
+## Testing
+
+`task test -- --suites graphics` checks pixels, modes, pointers, blending, errors, isolated outputs and cost.

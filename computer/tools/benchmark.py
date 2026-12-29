@@ -1,4 +1,4 @@
-"""Запускать одну сцену в отдельных процессах и сохранять все замеры."""
+"""Run the same scene in separate processes and retain every sample."""
 
 import argparse
 import hashlib
@@ -96,7 +96,7 @@ def main():
                         "warmup": 10, "samples": args.samples, "runs": []})
     expected = None
     for index in range(args.rounds):
-        # Меняем порядок образов независимо от порядка исполнителей VM
+        # Shuffle images independently of the VM execution order.
         order = list(range(len(images)))
         if index % 4 in (1, 2):
             order.reverse()

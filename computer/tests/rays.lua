@@ -1,4 +1,4 @@
--- Кадр 320x200. Карта, таблица камер, текстуры, освещение, небо и экран живут в RAM.
+-- The 320x200 frame, map, cameras, textures, lighting and sky all live in guest RAM.
 return function(assemble)
     return {assemble([[
         iconst zero 0

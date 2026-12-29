@@ -1,4 +1,4 @@
--- Используем один искусственный тембр для проверки модели и настоящего микшера
+-- Use the same synthetic patch for the model and the mixer.
 local function word(x)
     return string.char(x%256,math.floor(x/256)%256,math.floor(x/65536)%256,math.floor(x/16777216)%256)
 end

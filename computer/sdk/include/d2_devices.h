@@ -6,9 +6,9 @@
 enum {
     D2_DEV_CPU = 1, D2_DEV_RAM, D2_DEV_VIDEO, D2_DEV_AUDIO, D2_DEV_HDD,
     D2_DEV_FDD, D2_DEV_CLOCK, D2_DEV_KEYBOARD, D2_DEV_SERIAL, D2_DEV_RESOURCES, D2_DEV_MOUSE,
-    D2_DEV_NET = 12, /* Потоки, дейтаграммы, внешний шлюз. value - максимум байтов в дейтаграмме */
-    D2_DEV_SHARED = 13, /* Shared USB. value - номер папки в мире */
-    D2_DEV_USB = 14, /* value - разъём 1 или 2, caps - версия протокола или 0 */
+    D2_DEV_NET = 12, /* Streams, datagrams and external networking. value is the maximum datagram size in bytes. */
+    D2_DEV_SHARED = 13, /* Shared USB. value identifies the shared folder on the host. */
+    D2_DEV_USB = 14, /* value is port 1 or 2. caps is the protocol version or zero. */
     D2_DISK_READ = 1, D2_DISK_WRITE = 2, D2_DISK_FLUSH = 3,
     D2_DISK_READABLE = 1, D2_DISK_WRITABLE = 2, D2_DISK_REMOVABLE = 4,
     D2_DISK_SECONDARY = 8,
@@ -55,7 +55,7 @@ static inline int d2_describe(unsigned handle,d2_info *info) {
     return d2_sys(D2_MACHINE_INFO,(int)(__UINTPTR_TYPE__)info);
 }
 
-/* Дескриптор в новой таблице устройств. После смены дискеты возвращает D2_STALE */
+/* A handle into the current device table. Changing the floppy returns D2_STALE. */
 static inline int d2_boot_device(void) {
     return d2_sys(D2_BOOT_DEVICE, 0);
 }

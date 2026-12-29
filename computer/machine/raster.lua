@@ -1,5 +1,4 @@
--- D2 Graphics. Указатели принадлежат только текущей задаче.
--- Сначала проверяем всю группу, затем рисуем в памяти гостя без копии экрана
+-- Validate the whole batch before drawing directly into the current task's memory.
 local Float=require("vm.float")
 local mem=require("machine.raster_memory")
 local word,range,overlap=mem.word,mem.range,mem.overlap
@@ -16,14 +15,14 @@ local Raster={caps=1023}
 local blend=mem.blend
 local pixels=65536
 
--- Округление к нулю без смены ветки LuaJIT при переходе через ноль
+-- Truncate toward zero without branching when the sign changes.
 local function trunc(x) return max(floor(x),min(0,ceil(x))) end
 
 local function start(a,b,c,x,y)
     return round(round(a+round(y*c))+round(x*b))
 end
 
--- Координаты текстуры в 16.16. Интерполяция до восьми пикселей между делениями
+-- Interpolate 16.16 texture coordinates for up to eight pixels between divisions.
 local function coord(a,scale,shift,lo,hi)
     local x=round(a*scale)
     if not (x>=-2147483648 and x<2147483648) then return lo end
@@ -34,8 +33,8 @@ local function textured(m,dst,tex,w,h,n,s,t,z,du,dv,dz,offU,offV)
     local mx,my=w*65536-1,h*65536-1
     local iz=round(65536/z)
     local u,v=coord(s,iz,offU,0,mx),coord(t,iz,offV,0,my)
-    -- В полном блоке следующая точка на 8 пикселей правее. Умножение
-    -- ограниченного входного binary32 на степень двойки здесь точное.
+    -- The next sample is eight pixels away. Scaling the bounded binary32 input by a power of two
+    -- is exact.
     while n>8 do
         s,t,z=round(s+du*8),round(t+dv*8),round(z+dz*8)
         iz=round(65536/z)
@@ -47,7 +46,7 @@ local function textured(m,dst,tex,w,h,n,s,t,z,du,dv,dz,offU,offV)
         end
         dst,n,u,v=dst+8,n-8,un,vn
     end
-    -- Последняя опорная точка принадлежит самому отрезку
+    -- The last sample must lie on the span.
     m[dst]=m[tex+shr(u,16)+shr(v,16)*w]
     if n==1 then return end
     local step=n-1
@@ -124,8 +123,8 @@ local function scale(q,m,size)
     return 0,n*4+total
 end
 
--- Сетка освещённости на повторяющейся текстуре. Интерполяция сначала по
--- вертикали, затем справа налево. Один ряд таблицы на каждые 256 единиц света
+-- For repeating textures interpolate light vertically, then right to left. One table row spans
+-- 256 light units.
 local function lightmap(q,m,size,u,v)
     local w,h,b=q.w,q.h,q.count
     local dst,src,lut=q.color,q.tex,q.shades
@@ -169,8 +168,7 @@ local function lightmap(q,m,size,u,v)
     return 0,n+total
 end
 
--- Один запрос принадлежит одной задаче. Между частями занята только карта,
--- планировщик мира может передать управление следующему ПК
+-- Only the card stays busy between chunks. The scheduler can run another machine.
 function Raster.step(pc)
     local job=pc.rasterJob
     local code,work=job.run()
@@ -266,7 +264,7 @@ function Raster.request(pc,addr)
     return -2,0
 end
 
--- Пакеты с разным устройством данных быстро заполняют общий кэш трасс.
--- Оставляем LuaJIT численные циклы внутри конкретных операций
+-- Mixed packet layouts fill the shared trace cache. Let LuaJIT trace the numeric loops inside
+-- each operation.
 if jit and jit.off then jit.off(Raster.request) end
 return Raster

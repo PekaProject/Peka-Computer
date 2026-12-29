@@ -1,5 +1,5 @@
--- Целочисленные экранные координаты, левая и верхняя грани включены.
--- Оба режима используют одинаковое покрытие и знаковый буфер глубины
+-- Both modes include top and left edges, use integer coordinates and share the signed depth
+-- buffer.
 local Float=require("vm.float")
 local mem=require("machine.raster_memory")
 local word,range,overlap=mem.word,mem.range,mem.overlap
@@ -108,7 +108,7 @@ local function draw(q,m,a,b,c,isFixed)
     end
 end
 
--- Границы и режимы меняются на каждом треугольнике. Горячие циклы рисуют строки
+-- Bounds and modes vary per triangle. Keep the scanline loops hot.
 if jit and jit.off then jit.off(draw) end
 
 local function submit(q,m,size,op)
@@ -138,7 +138,7 @@ local function submit(q,m,size,op)
             local h=max(v.y,a.y,b.y)-min(v.y,a.y,b.y)
             local w=max(v.x,a.x,b.x)-min(v.x,a.x,b.x)
             local twice=abs((a.x-v.x)*(b.y-v.y)-(a.y-v.y)*(b.x-v.x))
-            -- Оценка сверху учитывает округление пересечений и плоскую верхнюю сторону
+            -- Allow for rounded intersections and flat tops in the upper bound.
             cost=cost+min(area,ceil((twice+w)*.5)+h)
             if cost>65536 then return -2,i*4 end
         end

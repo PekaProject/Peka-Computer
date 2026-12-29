@@ -1,4 +1,4 @@
--- Доступ к байтам текущего процесса. Диапазон проверяется один раз на весь массив
+-- Check the entire array once before accessing process memory.
 local band,bor,shl,shr=bit.band,bit.bor,bit.lshift,bit.rshift
 local M={}
 
@@ -10,11 +10,11 @@ function M.put(m,p,v)
     m[p],m[p+1],m[p+2],m[p+3]=band(v,255),band(shr(v,8),255),band(shr(v,16),255),shr(v,24)
 end
 
--- Нулевой адрес зарезервирован для отключённого буфера
+-- Address zero disables the buffer.
 function M.range(p,n,size) return p>0 and p<=size-n end
 function M.overlap(a,n,b,k) return a<b+k and b<a+n end
 
--- Смешивание в RGB с возвратом в палитру программы через таблицу 5:5:5
+-- Blend in RGB, then map back to the guest palette through a 5:5:5 lookup.
 local floor=math.floor
 local function component(m,s,d,a)
     return floor((m[s]*a+m[d]*(255-a)+127)/2040)

@@ -1,4 +1,4 @@
-/* Свой протокол. У приложения нет диска, клавиатуры или консоли PekOS */
+/* The child has no access to disks, the keyboard or a system console. */
 #include <d2_process.h>
 
 int main(void) {

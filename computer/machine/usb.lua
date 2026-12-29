@@ -1,4 +1,4 @@
--- Пак получает только строки и функцию отправки событий
+-- The host device gets only byte strings and an event callback.
 local bounded=require("vm.verify").bounded
 local USB={limit=4096}
 
@@ -69,14 +69,14 @@ function USB.plug(bus,port,spec,initial)
         if spec then connect(d) end
     end
     if not initial then
-        -- При переполнении остаются последние изменения. Текущий состав доступен через порт 22
+        -- Keep the latest changes on overflow. Port 22 can enumerate all current devices.
         local changes=bus.changes
         if #changes==16 then table.remove(changes,1) end
         push(changes,put(port)..put(spec and d.kind or 0)..put(d.handle)..put(d.generation))
     end
 end
 
--- Переход BIOS -> ядро и пробуждение отзывают все выданные права на старый сеанс
+-- Revoke old sessions on BIOS handoff and resume.
 function USB.reset(bus)
     if not bus.usb then return end
     bus.changes={}
@@ -101,7 +101,7 @@ local function exchange(bus,handle,generation,op,data,cap)
     return nil,-5
 end
 
--- Порт 44 доступен ядру. Перед ответом входной буфер больше не используется
+-- Kernel port 44 can reuse the request buffer for the reply.
 function USB.request(pc,arg)
     local cpu,bus=pc.cpu,pc.bus
     if not bus or not bus.usb then return -19 end

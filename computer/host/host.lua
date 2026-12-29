@@ -1,7 +1,6 @@
 local host={}
 
--- При прямом запуске D2IR на Apple Silicon выделение следующей
--- области кода иногда заканчивается сбросом всех трасс LuaJIT.
+-- On Apple Silicon, requesting another code area can flush all LuaJIT traces.
 function host.configureD2()
     if not jit or not jit.status() then return "off" end
     for i,value in pairs(arg or {}) do
@@ -12,7 +11,7 @@ function host.configureD2()
     return "sizemcode=2048,maxmcode=2048"
 end
 
--- LuaJIT резервирует буфер по запрошенному размеру ещё до чтения файла.
+-- LuaJIT reserves the entire requested buffer before reading from the file.
 function host.read(path,limit)
     local file=assert(io.open(path,"rb"))
     local size=file:seek("end")

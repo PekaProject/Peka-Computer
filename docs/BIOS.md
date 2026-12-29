@@ -1,94 +1,72 @@
-# Загрузка с диска
+# Booting from disk
 
-Пока на экране логотип M1, нажмите **F10** и выберите диск. Клавиша 1 выбирает HDD, 2 - дискету. Пробел останавливает автозагрузку. Если пропустили заставку, перезагрузите ПК и удерживайте нужную клавишу. При выходе из паузы и восстановлении сеанса BIOS не запускается.
+English · [Русский](ru/BIOS.md)
 
-В [Minecraft](https://github.com/PekaProject/Minecraft/blob/main/docs/MINECRAFT.md#второй-жёсткий-диск) вместо дисковода можно поставить второй HDD. M1 показывает его в списке оборудования. Для загрузки остаётся основной HDD, второй служит для данных.
+Press **F10** while the M1 logo is visible. Press **1** for the primary HDD, **2** for the floppy or **Space** to pause automatic boot. If you miss the logo, restart with the key held down. Resuming a suspended session skips the BIOS.
 
-## Настройки платы M1
+A second HDD in the drive bay appears in the hardware list. Only the primary HDD can boot the machine.
 
-Нажмите F2 на заставке или в меню загрузки. Стрелками выберите параметр, пробелом измените его. Enter сохраняет настройки, Esc отменяет изменения.
+## M1 settings
 
-По умолчанию M1 сначала проверяет дискету. Если загрузиться можно с обоих дисков, плата предложит выбрать один из них. Отключите меню, чтобы всегда загружаться с первого подходящего диска. F10 по-прежнему работает.
+Press F2 at the logo or in the boot menu. Use the arrows to select a setting and Space to change it. Enter saves and Esc cancels.
 
-Порядок загрузки хранится на материнской плате. Если перенести M1 в другой корпус, настройки переедут вместе с ней.
+By default the BIOS tries the floppy first and shows a menu if both disks can boot. Disable the menu to use the first bootable disk automatically. F10 still works. Boot order follows the board when it moves between cases.
 
-## Рамки мониторов
+## Copying a boot program
 
-Кнопка PC открывает [корпус](https://github.com/PekaProject/VoxelCore/blob/main/docs/ASSEMBLY.md#управление-на-корпусе). У [N12](https://github.com/PekaProject/VoxelCore/blob/main/docs/ASSEMBLY.md#ноутбук-n12) на этом месте кнопка со стрелкой вниз. Она складывает ноутбук и сохраняет сеанс. Кнопка питания включает компьютер или просит систему завершить работу.
+Boot the [diagnostic floppy](../computer/examples/diagnostics.c). The program stays in memory when the disk is removed. It copies a boot program together with its D2B1 record.
 
-Подведите мышь к SIZE, BRI или VOL и прокрутите колесо. Так меняются размер изображения, яркость и громкость. Нажатие средней кнопки возвращает исходное значение.
+- HDD to blank floppy. Insert the floppy and press 2, then 3.
+- Floppy to clean HDD. Insert the source disk and press 1, then 3.
 
-Квадрат под регуляторами разворачивает экран. ПКМ по нему переключает режимы "Вписать" и "Целые пиксели". Это меняет масштаб у игрока. Чтобы на столе поместилось больше окон, увеличьте [разрешение PekOS](https://github.com/PekaProject/PekOS/blob/main/docs/DESK.md#экран-и-мышь).
+Y confirms and N cancels. Diagnostics writes the program before sector 0. You can retry an interrupted write from the same image. It refuses to overwrite unrelated data.
 
-## Перенести программу в игре
+## Building a disk
 
-[Диагностика](../computer/examples/diagnostics.c) копирует одну загрузочную программу вместе с записью D2B1. Для обычных файлов используйте [PekOS](https://github.com/PekaProject/PekOS/blob/main/docs/OS.md).
-
-Загрузитесь с дискеты диагностики. Она останется в памяти, даже если сменить дискету.
-
-- Чтобы записать программу с HDD на пустую дискету, вставьте её, нажмите 2, затем 3.
-- Чтобы записать программу с дискеты на чистый HDD, нажмите 1, затем 3.
-
-Y подтверждает запись, N отменяет. Сначала пишется сама программа, затем сектор 0. Повторить прерванную запись можно с того же образа. Диагностика откажется писать поверх чужих данных.
-
-## Собрать свой диск
-
-Соберите [пример на C](../computer/examples/island) и запишите его в образ дискеты. Команда `task --dir ../VoxelCore bios` откроет временный мир VoxelCore.
+Compile the [C example](../computer/examples/island) and put it on a floppy.
 
 ```sh
 task cc -- computer/examples/island/main.c computer/examples/island/draw.c computer/examples/island/sky.c -o build/island.d2
 task disk -- build/island.d2 -o dist/island.img
-task --dir ../VoxelCore bios -- --floppy ../Computer/dist/island.img
 ```
 
-Для HDD укажите `--medium hdd` при создании образа и `--hdd` при запуске. Например, эта программа выводит `Hello from D2IR!` через последовательный порт и завершается.
+Use `--medium hdd` for a hard disk. This program writes `Hello from D2IR!` to the serial port and exits.
 
 ```sh
 task cc -- computer/examples/hello.c -o build/hello.d2
 task disk -- build/hello.d2 --medium hdd -o dist/hello.img
-task --dir ../VoxelCore bios -- --hdd ../Computer/dist/hello.img
 ```
 
-В тестовом мире дискета доступна только для чтения. HDD получает копию образа. Можно указать сразу оба диска. Исходные файлы после выхода останутся без изменений.
+## D2B1 format
 
-## Формат D2B1
+Sectors are 512 bytes, numbered from zero. The [disk tool](../computer/tools/disk.py) writes only the occupied prefix and pads the final sector with zeros. Unwritten sectors read as zero. Its `floppy`, `data` and `hdd` profiles have 2880, 32768 and 262144 sectors respectively. [d2_boot.h](../computer/sdk/include/d2_boot.h) describes sector 0. All numbers are unsigned and little-endian.
 
-Размер сектора 512 байт, нумерация с нуля. [Утилита](../computer/tools/disk.py) пишет занятый префикс носителя, дополняя последний сектор нулями. Дискета вмещает 2880 секторов, HDD - 262 144. Незаписанный хвост читается как нули. Заголовок в секторе 0 описан в [d2_boot.h](../computer/sdk/include/d2_boot.h). Все числа без знака, little-endian.
-
-| Смещение | Размер | Поле |
+| Offset | Bytes | Field |
 | ---: | ---: | --- |
 | 0 | 4 | ASCII `D2B1` |
-| 4 | 4 | Версия 1 |
-| 8 | 4 | Первый сектор программы, минимум 1. Утилита использует 1 |
-| 12 | 4 | Длина D2IR в байтах без заполнения, до 4 МиБ |
-| 16 | 4 | Adler-32 ровно этих байтов |
-| 20 | 492 | Резерв, заполненный нулями |
+| 4 | 4 | Version 1 |
+| 8 | 4 | First program sector, at least 1. The tool uses 1 |
+| 12 | 4 | Unpadded D2IR length, up to 4 MiB |
+| 16 | 4 | Adler-32 of those bytes |
+| 20 | 492 | Reserved, all zeros |
 
-Утилита отсекает неверную сигнатуру и превышение ёмкости. Для дискеты остаётся 1 474 048 байт под программу. BIOS проверяет заголовок, версию, резерв, границы программы и ёмкость носителя. Контрольная сумма позволяет обнаружить повреждение данных. Разрешения определяет модель ПК.
+The tool checks the magic and capacity. A standard floppy has room for 1,474,048 program bytes. Firmware checks the header, version, reserved fields, program bounds and capacity. The checksum detects damaged data. The machine controls permissions separately.
 
-## Передача управления
+## Handoff
 
-1. BIOS запрашивает устройства через порт 22 и читает первый сектор через порт 23. Порядок обхода устройств не задаёт приоритет загрузки.
-2. Только прошивке разрешён `D2_BOOT`, порт 24. Адрес указывает на восемь слов u32 в порядке `32, 1, handle, generation, first, bytes, checksum, 0`. [Шина](../computer/machine/bus.lua) повторно проверяет границы запроса, дескриптор, поколение и диапазон секторов.
-3. [Контроллер](../computer/machine/boot.lua) удерживает CPU в `wait` и читает до 32 секторов за вызов. Списывается восемь единиц работы за сектор. Поколение проверяется перед каждой порцией, при проверке кода и перед заменой контекста. Контрольная сумма, проверка и исполнение относятся к одному снимку байтов.
-4. Проверенный код разделяется между ПК с побайтно одинаковой программой. Кэш содержит слабые ссылки на образы. Для нового образа используется пошаговый `vm.loader`. Точка входа не принимает параметров. [Пул](../computer/machine/pool.lua) проверяет установленную память и общую квоту мира с учётом освобождаемой памяти BIOS.
-5. Если проверка прошла, вызов в BIOS не возвращается. Программа получает новый CPU, чистый стек и ОЗУ с начальными данными образа. Часы программы, очередь клавиатуры и палитра сбрасываются. Диски остаются подключены. Дескрипторы устройств выдаются заново. Повторный вызов порта 24 недоступен даже программе с теми же байтами, что у BIOS.
-6. `d2_boot_device()` из [d2_devices.h](../computer/sdk/include/d2_devices.h) вызывает порт 25 с нулевым аргументом. Возвращается дескриптор источника в текущей таблице устройств. После извлечения исходной дискеты возвращается -4, при прямом запуске или из BIOS -1.
+1. Firmware enumerates devices on port 22 and reads sector 0 on port 23. Boot priority is independent of enumeration order.
+2. Only firmware can call `D2_BOOT` on port 24. Its address points to eight u32 words in order, `32, 1, handle, generation, first, bytes, checksum, 0`. The [bus](../computer/machine/bus.lua) checks the request, handle, generation and sector range again.
+3. The [controller](../computer/machine/boot.lua) holds the CPU in `wait` while reading up to 32 sectors per call at eight work units per sector. It checks the generation before each batch, during code validation and before replacing the context. The same bytes feed the checksum, validation and execution.
+4. Machines can share verified code for identical programs. The cache holds weak references. New images use `vm.loader` in steps. The entry point takes no arguments. The [pool](../computer/machine/pool.lua) checks installed RAM and the shared quota after reclaiming BIOS memory.
+5. On success the BIOS call never returns. The new CPU starts with a clean stack and initialized RAM. The program clock, keyboard queue and palette reset. Disks stay connected and devices get fresh handles. The next program cannot use port 24 even if it has the same bytes as the BIOS.
+6. [`d2_boot_device()`](../computer/sdk/include/d2_devices.h) calls port 25 with zero. It returns the current source handle, -4 after removal of the boot floppy or -1 on direct launch and in firmware.
 
-При ошибке остаётся контекст BIOS. К [ошибкам шины](HARDWARE.md) добавлены -8 для несовпадения суммы, -9 для неверного D2IR и -10 для нехватки ОЗУ установленного ПК. Исчерпание общей ОЗУ мира возвращает -14. Гостевой разбор заголовка также различает неизвестную запись (-11) и пустой сектор (-12).
+On failure the BIOS keeps control. In addition to [bus errors](HARDWARE.md), -8 means checksum mismatch, -9 invalid D2IR, -10 insufficient installed RAM and -14 exhausted pool RAM. The guest header parser distinguishes an unknown record (-11) from a blank sector (-12).
 
-## Экран, ввод и память настроек
+## Display, input and settings
 
-Прошивка рисует интерфейс в [буфере INDEX8](../computer/firmware/screen.h) размером 640×400. Сетка 80×25 использует знак 8×16. В прошивку входит [подмножество GNU Unifont 16.0.04](../computer/firmware/font.h) под [SIL OFL 1.1](../computer/licenses/OFL-Unifont.txt). Текстуры рамок мониторов входят в мод. При запуске загружаются готовые изображения.
+Firmware draws on a 640×400 [INDEX8 buffer](../computer/firmware/screen.h). The 80×25 grid uses 8×16 glyphs from a [GNU Unifont 16.0.04 subset](../computer/firmware/font.h) under [SIL OFL 1.1](../computer/licenses/OFL-Unifont.txt).
 
-Порт 27 доступен только BIOS. Аргумент -1 читает слово настроек. При записи допустимы значения 0-3. Бит 0 ставит HDD первым, бит 1 пропускает меню. У новой платы оба бита сброшены. В мире хранится `peka:bios` в метаданных слота платы. При отказе записи BIOS сохраняет прежние значения и остаётся в Setup.
+Port 27 is firmware-only. Pass -1 to read settings. Valid writes are 0-3. Bit 0 tries the HDD first and bit 1 skips the menu. Both start clear. A failed save keeps the previous settings and leaves Setup open.
 
-Порты 26, 28 и 29 доступны программам через [SDK](ABI.md). Прошивка сама обрабатывает координаты. Она опрашивает ввод и поколение дискеты каждые 20 мс на заставке и каждые 35 мс в меню. Новая публикация кадра нужна только при изменениях.
-
-## Хранение в мире
-
-HDD готового ПК и отдельный диск из инвентаря используют одно [хранилище D2S1](HARDWARE.md#хранение-d2s1). До первой записи они читаются как нули. Открытие BIOS не создаёт том. После записи идентификатор данных переезжает вместе с предметом при обмене и разборке.
-
-При загрузке мира мод через [Disk API](https://github.com/PekaProject/VoxelCore/blob/main/docs/DISK_API.md) регистрирует `d2_service` и `d2_boot` как обычные носители только для чтения. В первом лежит `disks/service.img`, во втором `disks/boot.img`. По умолчанию это установщик [PekOS](https://github.com/PekaProject/PekOS/blob/main/docs/OS.md). При сборке мода его можно [заменить своим образом](KERNEL.md#мод-со-своим-диском).
-
-Обычная дискета и пустой сменный диск `d2_data` на 16 МиБ хранят записанные секторы в мире. Несколько машин могут независимо читать один и тот же установочный образ. Одновременная запись на один и тот же носитель запрещена.
+Applications can access ports 26, 28 and 29 through the [SDK](ABI.md). Firmware handles coordinates and polls input and floppy generation every 20 ms at the logo and every 35 ms in menus. It publishes only changed frames.

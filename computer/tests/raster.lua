@@ -1,4 +1,4 @@
--- Программе достаточно порта 36 и обычной памяти. Никаких внешних моделей и текстур
+-- Use only port 36 and guest RAM. All assets are local to the test.
 return function(lab)
     local function pack(...)
         local words={}
@@ -46,7 +46,7 @@ return function(lab)
     assert(command(-1)==1023 and pc.bus.devices[3].caps==511)
     assert(command(cpu.size-95)==-2 and command(-2)==-2 and command()==-2)
     do
-        -- I4: младшая половина байта соответствует левому пикселю.
+        -- In I4, the low nibble is the left pixel.
         local dst,src,pal,tiles,attrs=8192,16384,25000,26000,32000
         local zero=("\0"):rep(8192)
         cpu:write(dst,zero)
@@ -68,7 +68,7 @@ return function(lab)
         end
         cpu:write(cpu.size-96,pack(112,1,512))
         assert(command(cpu.size-96)==-2)
-        -- Отражение, обрезка и прозрачный индекс.
+        -- Mirroring, clipping and color keying.
         i4(2,4,1,0,0,4,1,1)
         cpu:write(dst,"\255\255")
         cpu:write(68,pack(1,0,3,1))
@@ -145,7 +145,7 @@ return function(lab)
         cpu:write(list+16,bad)
         assert(command()==-2 and cpu:read(color,16)==bg)
     end
-    -- Края восьмёрок и короткий хвост при обоих направлениях текстуры
+    -- Eight-pixel boundaries and a short tail in both directions.
     local strip="abcdefghijklmnopq"
     cpu:write(tex,strip)
     for _,back in ipairs({false,true}) do
@@ -176,7 +176,7 @@ return function(lab)
     assert(command()==-2 and cpu:read(color,16)=="aabbaabbccddccdd")
     cpu:write(list,quad(one))
     assert(command()==0 and cpu:read(color,16)=="AABBAABBCCDDCCDD")
-    -- Противоположные направления, сплошное перекрытие, наклон текстуры в перспективе
+    -- Opposite directions, full overlap and perspective skew.
     cpu:write(44,pack(1))
     cpu:write(depth,("\0"):rep(32))
     cpu:write(list,pack(0,0,0,0,quarter,4,0,two,0,one,0,4,0,two,quarter))
@@ -191,7 +191,7 @@ return function(lab)
     cpu:write(92,pack(cpu.size-16383))
     assert(command()==-2)
     do
-        -- Красный на синем. Ровно половина красного даёт RGB 128,0,127
+        -- Half-opacity red over blue rounds to RGB (128, 0, 127).
         local params,palette,lookup,mask=800,1024,32768,2048
         local function settings(op,alpha)
             setup(256+op,op==2 and 2 or 1)
@@ -273,7 +273,7 @@ return function(lab)
     assert(result==0 and work==16384+81 and cpu:read(48000,16384)==("1"):rep(16384))
     lab.record("Модели и свет","матрица, нормали, сохранение UV, сетка света и запись частями")
 
-    -- Квадрат на z=1 с проекцией в середину экрана
+    -- A square at z=1 projected onto the center of the screen.
     local vertices,pairs,faces,edges,out,indices,plane=800,920,960,1024,1200,1280,1312
     local neg=0xbf800000
     cpu:write(vertices,pack(neg,one,one,one,one,one,one,neg,one,neg,neg,one))
@@ -306,8 +306,7 @@ return function(lab)
     assert(command()==-2)
     lab.record("Проекция","индексированная грань, порядок отрезков и отказ до первой записи")
 
-    -- 600 рёбер меняют порядок за одну строку. Даже такой пакет не занимает
-    -- очередь до конца сортировки и не публикует незаконченные отрезки
+    -- Reorder 600 edges on one scanline. The sort must yield without exposing partial spans.
     setup(8,0)
     local crossing={}
     for i=1,600 do crossing[i]=pack(i,-2*i,0,1,0) end
@@ -331,7 +330,7 @@ return function(lab)
     assert(cpu.stack[1].r[2]==-2 and cpu:read(spans,4)=="test")
     lab.record("Очередь 3D","второй ПК выполняется во время сортировки, число частей",parts)
 
-    -- Снимок ровно между частями команды. После загрузки оплачиваем остаток один раз
+    -- Suspend between chunks of one instruction. Charge the remaining work exactly once.
     setup(32,33)
     cpu:write(92,pack(16384))
     cpu:write(list,tri:rep(33))

@@ -1,103 +1,80 @@
-# Из чего состоит ПК
+# M1 hardware
 
-[В игре](https://github.com/PekaProject/VoxelCore/blob/main/docs/ASSEMBLY.md) D2, T40 и A14 можно поставить в сборе или с зажатым Shift получить пустой корпус. Начальный набор деталей выдаётся только при установке блока. Дальше конфигурацию определяют предметы в инвентаре. У ноутбука N12 фиксированная комплектация со сменными дискетами и USB-устройствами.
+English · [Русский](ru/HARDWARE.md)
 
-При включении [плата](../computer/machine/hardware.lua) проверяет совместимость деталей и объём памяти. [Компьютер](../computer/machine/computer.lua) получает таблицу устройств и лимит команд процессора. Во время выполнения VM уже не обращается к инвентарю.
+At power-on the [board](../computer/machine/hardware.lua) checks parts and RAM. The [computer](../computer/machine/computer.lua) receives a device table and an instruction limit. The board's slot order determines the order of `parts` in `platform.boot(parts, devices)`.
 
-## Память
+## Memory
 
-Программа указывает, сколько ОЗУ ей нужно, в [заголовке D2IR](https://github.com/PekaProject/D2/blob/main/docs/D2IR.md). Дополнительная планка позволит запустить более требовательную программу. Размер кучи уже собранного файла от этого не изменится.
+A program declares the RAM it needs in the [D2IR header](https://github.com/PekaProject/D2/blob/main/docs/D2IR.md). Installing another module can let a larger image run. It does not resize a program's compiled heap.
 
-Один контекст может занимать до 64 МиБ. Суммарная память процессов ограничена установленной ОЗУ. Для всех компьютеров мира по умолчанию доступно 96 МиБ гостевой памяти. Если исчерпан лимит мира, выключите другой ПК или измените `worldRamMiB` в [config.lua](https://github.com/PekaProject/VoxelCore/blob/main/platforms/voxelcore/peka/modules/config.lua). Стеки хоста, кэш кода и устройства в эти 96 МиБ не входят.
+One context can use up to 64 MiB. All processes together must fit in the installed memory. The host can set an additional RAM limit for the pool. Host stacks, code caches and devices are separate.
 
-## Питание и время
+## Power and timing
 
-Выключенный ПК хранит только предметы. На паузе память остаётся на месте, а часы и звук остановлены. При выгрузке чанка или сохранении мира мод записывает [снимок D2H6](ARCHITECTURE.md#гибернация-d2h6). Перед заменой деталей в спящем ПК нужно возобновить работу или выключить питание.
+Pausing keeps RAM and stops clocks and audio. A [D2H6 snapshot](ARCHITECTURE.md#d2h6-snapshots) frees memory while preserving a session.
 
-При [извлечении CPU или памяти](https://github.com/PekaProject/VoxelCore/blob/main/docs/ASSEMBLY.md#сборка-пк) плата перестаёт исполнять команды и разрывает соединения M1. Планировщик снимает этот ПК с очереди. Освободившуюся память могут использовать остальные ПК. Для запуска нужен Reset или выключение и повторное включение.
+The processor model sets the instruction count. A frame deadline limits time on the host. The [scheduler](ARCHITECTURE.md#sharing-the-processor) checks time between slices, so the last slice can finish after the deadline.
 
-У планировщика два ограничения. Модель процессора задаёт число команд, а время на кадр ограничивает нагрузку на VoxelCore. Время проверяется между квантами, поэтому отдельный квант может закончиться позже.
+## Storage and boot
 
-- Открытый ПК получает до 9 мс на кадр HUD. Бюджет общий для прошивки, ядра и всех дочерних программ.
-- Обычные фоновые ПК делят 1 мс и 262 144 единицы работы на тик мира. Очередь циклическая. Если программа ждёт таймер, её квант заканчивается досрочно.
-- Фоновые ПК в режиме "Быстро" делят с открытым ПК те же 9 мс. После обслуживания сети открытый ПК получает двойную долю оставшегося времени, но не меньше трети остатка. Затем готовые фоновые ПК идут по кругу до исчерпания общего времени. Если они закончили раньше, открытый ПК может доработать свой квант. Планировщик пропускает спящие ПК и уже обслуженных сетевых партнёров.
-- Если HUD не отрисовывался 100 мс, быстрые ПК продолжают работать по тикам мира, пока сам мир не на паузе. На такой тик отводится до 9 мс вместе с обычной фоновой очередью.
+Each sector holds 512 bytes. HD32 has 65,536 sectors and HD128 has 262,144. Unwritten sectors on an empty drive read as zeros. The host must enforce a single writer.
 
-[Настройка фона](https://github.com/PekaProject/VoxelCore/blob/main/docs/ASSEMBLY.md#что-происходит-с-питанием) хранится на M1 в `peka:background`.
+The [BIOS](BIOS.md#d2b1-format) looks for a D2B1 record on the floppy and primary hard drive. It checks the full program before starting it.
 
-## Хранение и загрузка
+## Device bus version 1
 
-Диск читается секторами по 512 байт. У HD32 их 65 536, у HD128 их 262 144. Незаписанные секторы возвращают нули и не занимают места в мире. Одновременно записывать на диск может только один ПК, даже если его предмет продублирован.
+Both [SDK structures](../computer/sdk/include/d2_devices.h) contain eight little-endian 32-bit words. Pass the guest address to `sys`. The [bus](../computer/machine/bus.lua) checks all 32 bytes and requires `size=32` and `version=1`. Handles belong to a session and return with it after hibernation. They expose no host addresses or item IDs.
 
-В дисковод готового ПК вставлена дискета `d2_boot`. Её образ выбирается при [сборке](KERNEL.md#мод-со-своим-диском). [BIOS](BIOS.md#формат-d2b1) ищет запись D2B1 на дискете и HDD. Перед запуском проверяется вся загружаемая программа.
+On port 22, `d2_device_at(index, &device)` takes `size`, `version`, `index`, `handle`, `kind`, `caps`, `value` and `generation`, in that order. Fill in the first three. Enumerate from zero until the first -1. Success returns 0. Device order depends on installed parts.
 
-## Шина версии 1
+Removing a device shifts indices. A replaced disk, drive or card returns `D2_STALE` (-4) for its old handle. Enumerate again. Changing a floppy keeps the drive handle but changes `generation`, preventing a pending request from reaching the new disk. Removed video and sound ports return `D2_UNAVAILABLE` (-1).
 
-В [SDK](../computer/sdk/include/d2_devices.h) обе структуры состоят из восьми 32-битных слов little-endian. `sys` получает адрес структуры в гостевой ОЗУ. Для каждого запроса [шина](../computer/machine/bus.lua) проверяет все 32 байта и первые два слова `size=32` и `version=1`. Рабочий дескриптор действует в пределах своего сеанса и восстанавливается вместе с ним после гибернации. Номера предметов и адреса хоста в неё не входят.
-
-Порт 22, `d2_device_at(index, &device)`. Слова по порядку - `size`, `version`, `index`, `handle`, `kind`, `caps`, `value`, `generation`. Первые три задаёт гость. Индексы от нуля до первого ответа -1. Порядок устройств зависит от состава ПК. При успехе ответ равен нулю.
-
-После снятия устройства индексы сдвигаются. При замене диска, привода или карты старый `handle` возвращает `D2_STALE` (-4). Запросите список устройств заново. При смене дискеты сохраняется `handle` привода и меняется `generation`. Незавершённый запрос со старым номером не затронет новый носитель. Порты снятой видео- или звуковой карты возвращают `D2_UNAVAILABLE` (-1).
-
-| `kind` | Устройство | `caps` | `value` |
+| `kind` | Device | `caps` | `value` |
 | ---: | --- | --- | --- |
-| 1 | CPU | 0 | Процент бюджета D2-100 |
-| 2 | ОЗУ | 0 | Установлено байт |
-| 3 | Видеокарта | 1 RGBA, 2 INDEX8, 4 режим 640×400, 8 список режимов, 16 текст, 32 операции 2D, 64 указатель, 128 два выхода, 256 ускоритель 3D | 64 000 пикселей базового режима |
-| 4 | Звук | Маска порта 20 | 0 |
-| 5, 6 | HDD, FDD | Флаги 1 для чтения, 2 для записи, 4 для сменного носителя, 8 для второго HDD | Число секторов, 0 при пустом приводе |
-| 7 | Часы | 1 при наличии RTC | 1000 единиц в секунду |
-| 8 | Клавиатура | 1 передача Esc программе, 2 текстовый ввод | Длина очереди 1024 символа |
-| 9 | Последовательный порт | 0 | Длина журнала 1024 байта |
-| 10 | Ресурсы | 0 | 0 |
-| 11 | Мышь | 2 для кликов, 4 для относительного движения | Число кнопок, 3 |
-| 12 | [Сетевой адаптер M1](https://github.com/PekaProject/VoxelCore/blob/main/docs/NETWORK.md) | 7 | Предел локальной дейтаграммы 32 700 байт |
-| 13 | [Shared USB](#shared-usb) | 7 | Номер флешки |
-| 14 | [Периферия USB](https://github.com/PekaProject/VoxelCore/blob/main/docs/USB.md) | Версия протокола, 0 для пустого разъёма | Номер разъёма слева направо, 1 или 2 |
+| 1 | CPU | 0 | Percentage of the D2-100 budget |
+| 2 | RAM | 0 | Installed bytes |
+| 3 | Video | 1 RGBA, 2 INDEX8, 4 mode 640×400, 8 mode list, 16 text, 32 2D operations, 64 pointer, 128 two outputs, 256 3D acceleration | 64,000 base pixels |
+| 4 | Sound | Port 20 mask | 0 |
+| 5, 6 | HDD, FDD | 1 read, 2 write, 4 removable, 8 second HDD | Sector count, zero for an empty drive |
+| 7 | Clock | 1 if RTC is available | 1,000 units per second |
+| 8 | Keyboard | 1 deliver Esc, 2 text input | 1,024 queued characters |
+| 9 | Serial | 0 | 1,024 log bytes |
+| 10 | Resources | 0 | 0 |
+| 11 | Mouse | 2 clicks, 4 relative motion | 3 buttons |
+| 12 | [M1 network adapter](ABI.md#devices) | 7 | 32,700 bytes per local datagram |
+| 13 | [Shared USB](#shared-usb) | 7 | Drive ID |
+| 14 | [USB peripheral](../computer/README.md#usb) | Protocol version, zero for an empty port | Port number assigned by the host |
 
-Адаптер встроен в M1. `dev` показывает устройство `NET`, `net` - адрес и состояние линии. Для двух ПК достаточно прямого кабеля Ethernet. Один роутер связывает по Wi-Fi все выбранные ПК мира с проводными участниками. Для выхода в настоящую сеть включите интернет на роутере и подтвердите адрес за работающим ПК или на роутере.
+Port 23 takes `size`, `version`, `handle`, `op`, `generation`, `sector`, `count` and `buffer`. Copy the handle and generation from port 22. Inserting or ejecting media changes the generation. Before retrying a stale request, enumerate the devices again and check the medium.
 
-Порт 23 принимает `size`, `version`, `handle`, `op`, `generation`, `sector`, `count`, `buffer`. Для привода гость копирует `handle` и `generation` из порта 22. При извлечении и вставке меняется поколение. Устаревший запрос следует повторить только после нового перечисления и проверки носителя.
-
-| `op` | Вызов | Результат |
+| `op` | Call | Result |
 | ---: | --- | --- |
-| 1 | `d2_disk_read` | Число прочитанных секторов |
-| 2 | `d2_disk_write` | Число подтверждённых секторов |
-| 3 | `d2_disk_flush` | 0, поля `sector`, `count` и `buffer` должны быть нулевыми |
+| 1 | `d2_disk_read` | Sectors read |
+| 2 | `d2_disk_write` | Sectors confirmed |
+| 3 | `d2_disk_flush` | 0. Set `sector`, `count` and `buffer` to zero |
 
-Отрицательные ответы различают отсутствие устройства или операции (-1), неверное поле или диапазон (-2), пустой привод (-3), отозванный дескриптор или поколение (-4), защиту от записи (-5), ошибку данных или адаптера (-6), нехватку места (-7). Отдельно передаются исчерпание ОЗУ мира (`D2_WORLD_MEMORY`, -14) и лимита файлов виртуальных носителей (`D2_WORLD_STORAGE`, -15).
+Negative values indicate unavailable device or operation (-1), invalid field or range (-2), empty drive (-3), stale handle or generation (-4), write protection (-5), data or adapter failure (-6), or no space (-7). Pool limits return `D2_WORLD_MEMORY` (-14) and `D2_WORLD_STORAGE` (-15) for guest RAM and media files respectively.
 
-Нумерация секторов с нуля. За раз можно передать 1-32 сектора по 512 байт. Диапазон проверяется через остаток до границы носителя и до конца ОЗУ. Гость платит восемь единиц работы за сектор, включая первую единицу `sys`. При нехватке кванта остаётся в состоянии `wait`. Перед обращением к хосту повторно проверяется поколение. Одна передача ограничена двумя физическими страницами и возвращает управление планировщику, чтобы проверить время.
+Transfer 1-32 sectors of 512 bytes, numbered from zero. The bus checks remaining disk and RAM space and charges eight work units per sector including the first `sys` unit. The CPU stays in `wait` if its budget runs out. The bus checks the generation again before calling the host. A transfer spans at most two physical pages and yields to the scheduler for a time check.
 
 ## Shared USB
 
-Хост включает оба разъёма, передав `usb={}` при создании машины. Можно сразу заполнить их, например `usb={[2]={folder=folder}}`. `bus:plug(2,{folder=folder})` вставляет накопитель в правый разъём, `bus:plug(2,nil)` извлекает. При смене устройства меняются `handle` и `generation` только этого разъёма. Порт 42 возвращает -116 для старого подключения. Букву диска выбирает ОС.
+Enable two ports with `usb={}` at boot or attach a folder immediately with `usb={[2]={folder=folder}}`. Use `bus:plug(2,{folder=folder})` to insert a drive on the right and `bus:plug(2,nil)` to remove it. Only that port changes handle and generation. Port 42 returns -116 for an old connection. The OS assigns the drive letter.
 
-Порт 42 принимает [d2_shared_request](../computer/sdk/include/d2_shared.h). Вызов `SCAN` возвращает ревизию каталога, `LIST` читает записи с номерами больше `id`. Корень имеет номер 0. Имя в записи относится к одному уровню. `READ` читает до 64 КиБ по смещению. `REPLACE` начинает запись с пустого файла, `WRITE` передаёт следующие блоки. Изменения вступают в силу после `COMMIT` со списком затронутых записей. `CANCEL` сбрасывает незавершённую запись.
+Port 42 accepts [d2_shared_request](../computer/sdk/include/d2_shared.h). `SCAN` returns the directory revision. `LIST` reads entries above `id`. Root is 0 and names cover one path component. `READ` reads up to 64 KiB at an offset. Start from an empty file with `REPLACE` and append blocks with `WRITE`. Publish the affected entries with `COMMIT` or discard pending changes with `CANCEL`.
 
-Каждая запись `d2_shared_entry` занимает 68 байт. `id` лежит в диапазоне 1-2048, `parent` указывает на каталог, `type` равен `D2_SHARE_FILE` или `D2_SHARE_DIR`. Идентификаторы могут иметь пропуски. Родитель может попасть в следующую порцию `LIST`.
+A 68-byte `d2_shared_entry` contains an `id` from 1 to 2048, a `parent` directory and a `type` of `D2_SHARE_FILE` or `D2_SHARE_DIR`. IDs can have gaps. A parent can arrive in a later `LIST` batch.
 
-В PekOS [драйвер](https://github.com/PekaProject/PekOS/blob/main/system/os/shared.c) сопоставляет идентификаторы с 1023 доступными записями тома после чтения каталога. `d2_disk_info` возвращает номер флешки в `shared`. Для проверки смены носителя без обхода файлов используйте `d2_media_generation`.
+## D2S1 storage
 
-Во время `COMMIT` гостевая программа ждёт. [Адаптер VoxelCore](https://github.com/PekaProject/VoxelCore/blob/main/platforms/voxelcore/peka/modules/shared_store.lua) обрабатывает данные порциями по 64 КиБ и сверяет содержимое перед записью. Сохранение мира не ждёт окончания копирования. После загрузки снимка прежний запрос получает -116, поскольку USB подключается заново.
+- The [controller](../computer/machine/sectors.lua) keeps one index byte per 16 KiB page. Zero denotes an empty page or a page of the original image. Values 1-3 select a copy. Reads and successful writes cache one page.
+- Indices `h0` and `h1` start with `D2S1`, sector count and publication number as two u32 words, followed by the page table. Parity selects the index copy. This internal number does not change the drive generation.
+- `pI_K` stores a one-based u32 page number and 16 KiB of data. Each file ends with the Adler-32 of the preceding bytes as a little-endian u32.
+- Write to a free copy. When two indices reference different versions, a third holds the new write. The controller reads back pages before publishing and checking the new index. Only then can it free pages referenced by neither index.
+- The controller retries failed index reads. An uncertain publication returns -6 on read, write and flush until reconnection. A disk with one surviving index or a generation gap opens read-only. Sessions with such a disk cannot hibernate or resume.
+- Success means the write passed verification. There is no deferred write cache. A flush confirms earlier operations. Physical persistence depends on the host.
 
-В PekOS версия документа закреплена за процессом, который его открыл. Если другой редактор изменил файл, `D2_SAVE` вернёт -116.
+## Display and network
 
-Проверенные оригиналы и журнал лежат в `world:data/peka/recovery/USB-NNNN` вне общей папки. При обрыве операции адаптер закончит откат при следующем подключении. Если файл уже изменён на хосте, исходная копия получит отдельное имя. Дождитесь окончания операции, прежде чем открывать файл на хосте. VoxelCore пишет по исходному пути, и другая программа может увидеть промежуточные данные.
-
-## Хранение D2S1
-
-[Адаптер VoxelCore](https://github.com/PekaProject/VoxelCore/blob/main/platforms/voxelcore/peka/modules/storage.lua) создаёт идентификатор при первой записи и сохраняет его в данных предмета `peka:medium`. Включение ПК с чистым HDD не создаёт образ. Копии предмета с одним номером ссылаются на один диск внутри мира. Второе подключение до выключения владельца или извлечения носителя отклоняется. Перенос между разными мирами не поддерживается.
-
-- Каталог `world:data/peka/volumes` принадлежит миру. По умолчанию допускается до 65 536 файлов, включая индексы и копии страниц. Занятое место зависит от фактических записей. Суммарная логическая ёмкость носителей может превышать квоту
-- [Контроллер](../computer/machine/sectors.lua) хранит по одному байту на страницу размером 16 КиБ. Значение 0 означает нули для пустого диска или исходную страницу подключённого образа. Значения 1, 2 и 3 указывают на копию страницы. В кэше остаётся одна страница после чтения или успешной публикации записи
-- Индексы `vN_h0` и `vN_h1` содержат сигнатуру `D2S1`, число секторов и номер публикации в двух словах u32, затем таблицу страниц. Выбор копии определяет чётность номера публикации. Внутренний номер публикации не меняет поколение привода
-- Данные `vN_pI_K` содержат номер страницы u32 от единицы и 16 КиБ данных. В конце каждого файла находится Adler-32 предшествующих байтов в u32 little-endian
-- Запись идёт в свободную копию. Если два индекса ссылаются на разные версии страницы, новая запись временно занимает третью. Контроллер перечитывает записанные страницы, затем публикует и проверяет новый индекс. После этого освобождает копии, которые больше не нужны ни одному индексу. Диски без предмета автоматически не удаляем
-- Адаптер VoxelCore открывает потоки записи и чтения вместе. После `flush` он перечитывает данные вместе с контрольной суммой и возвращает их контроллеру для побайтного сравнения. Потоки двух индексов можно использовать до отключения носителя, потоки страниц закрываются после проверки
-- При сбое чтения индекса контроллер повторяет запрос. Если результат публикации неизвестен, чтение, запись и сброс буферов возвращают -6 до переподключения. При открытии с одним уцелевшим индексом или разрывом поколений диск доступен только для чтения. Сеанс с таким диском не сохраняется и не возобновляется
-- Ответ об успехе выдаётся после проверки записи. Отложенного кэша записи нет, поэтому сброс подтверждает завершение предшествующих операций. Мод не даёт гарантий физического `fsync`. Сохранение самого предмета и его привязки к миру выполняет VoxelCore
-
-## Видеовыходы и сеть
-
-Порты 2 и 9 рассчитаны на 320×200. Для остальных разрешений нужен [порт 26](ABI.md#видео-и-ввод). Число зеркал не меняет размер видеобуфера. Подключение экранов описано в [документации по видео](GRAPHICS.md), подключение по Wi-Fi и Ethernet в [сетевом справочнике](https://github.com/PekaProject/VoxelCore/blob/main/docs/NETWORK.md).
+Ports 2 and 9 use 320×200. Use [port 26](ABI.md#video-and-input) for other resolutions. Mirroring leaves the buffer size unchanged. See [video modes](GRAPHICS.md) and the [M1 network adapter](ABI.md#devices).

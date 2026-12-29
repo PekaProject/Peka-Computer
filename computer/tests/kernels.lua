@@ -1,4 +1,4 @@
--- Для каждого задания есть независимая прямая реализация. Она не имеет лимита CPU.
+-- Each workload has a native reference implementation with no instruction limit.
 local int, band, bxor, shl, shr = bit.tobit,bit.band,bit.bxor,bit.lshift,bit.rshift
 local kernels = {}
 local function kernel(name,types,code,run)
@@ -71,7 +71,7 @@ kernel("rgba","iiiiii",{
     return sum
 end)
 
--- Выборка из текстуры 64x64 с фиксированной точкой и преобразованием по палитре.
+-- Sample a 64x64 texture in fixed point and apply the palette.
 kernel("texture","iiiiiiii",{
     {"iconst",2,0},
     {"iconst",3,0},
@@ -194,7 +194,7 @@ kernel("copy","iii",{
     return m[n-1]
 end)
 
--- Короткая гостевая функция с четырьмя чтениями, вызванная на каждый пиксель.
+-- Call a small guest function with four loads for every pixel.
 kernel("pixels","iiiii",{
     {"iconst",2,0},
     {"shli",3,1,2},

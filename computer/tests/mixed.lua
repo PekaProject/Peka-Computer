@@ -41,7 +41,7 @@ return function(lab)
     assert(frame:read(0,scene.size)==lab.memory.read(memory,0,scene.size))
     lab.record("Смешанная нагрузка",total,"команд, интервалов",ticks,"максимум мс",longest)
 
-    -- За один вызов часов разрешаем ровно один квант и проверяем порядок очереди.
+    -- Advance one slice per clock tick to check queue order.
     local clock=0
     local rr=Scheduler.new(function() clock=clock+1 return clock end,64)
     local list={}

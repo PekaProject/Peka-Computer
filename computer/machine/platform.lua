@@ -1,4 +1,4 @@
--- Один экземпляр на хост. ПК делят кэш шрифта, но устройства и память у каждого свои
+-- Machines on the same host share a font cache, each with its own devices and RAM.
 local Runtime=require("vm.runtime")
 local Computer=require("machine.computer")
 local Pool=require("machine.pool")
@@ -29,7 +29,7 @@ local function new(host)
         return Pool.new(image,ram_limit,count_limit,font,proof,version)
     end
 
-    -- Хост решает, когда включить ПК и где хранить страницы диска
+    -- The host owns power control and disk persistence.
     function api.connect(pc,pool,config,devices)
         pc.hardware=config
         if devices.rtc then pc.rtc=devices.rtc end
@@ -43,7 +43,6 @@ local function new(host)
         return pc
     end
 
-    -- Для отдельной машины достаточно конфигурации и набора устройств
     function api.boot(parts,devices)
         local image=vm.prepare(host.firmware(true))
         local config=assert(Hardware.configure(parts,image.ram))

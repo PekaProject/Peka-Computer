@@ -1,4 +1,4 @@
--- Один и тот же снимок должен работать с памятью LuaJIT и Bytearray
+-- The same snapshot must work with LuaJIT memory and Bytearray.
 return function(lab)
     local vm,H,Disk=lab.vm,lab.hibernate,lab.sectors
     local function put(n)
@@ -87,7 +87,7 @@ return function(lab)
     pc.wakeAt=30
     local bytes=H.save(pc,pool)
     if lab.game then assert(bytes==H.save(pc,pool,crc32)) end
-    -- Микшер доиграл первый блок только частично. Порт 21 уже отдал ему и второй
+    -- The mixer has only played part of the first block. Port 21 already queued the second.
     local nextBlock=pc.audio:sub(2800*4+1)..pc.sound.song.fm:render(560)
     assert(#nextBlock==4480*4)
     local fresh,other=new(image)
@@ -119,12 +119,12 @@ return function(lab)
     assert(cpu:run(64)=="halt" and restored:run(64)=="halt" and restored.value==-7)
     assert(cpu.steps==restored.steps and cpu:read(0,cpu.size)==restored:read(0,cpu.size))
 
-    -- Прерываем ядро на передаче кванта приложению и гостевой вызов на ожидании ответа
+    -- Suspend during a kernel handoff and again while a guest call waits for a reply.
     local function binary(code,ram,data)
         return vm.encode({{types="ii",params=0,result="i",code=code}},{ram=ram,data=data or ""})
     end
-    -- Первый фрагмент ресурса затирает собственный запрос. После сна нужен
-    -- исходный диапазон, повторное чтение заголовка из ОЗУ даст неверные поля
+    -- The first chunk overwrites the request. Resume from the saved range instead of rereading
+    -- RAM.
     local data=("abc"):rep(60)
     local reader=vm.prepare(binary({{"sys",2,7,1},{"ret",2}},256,put(65535)..put(3)..put(0)..put(136)))
     pc,pool=new(reader,nil,data)
@@ -134,7 +134,7 @@ return function(lab)
     assert(fresh:run(3)=="halt" and fresh.cpu.value==136 and fresh.bytesRead==136)
     assert(fresh.cpu:read(0,136)==data:sub(4,139))
 
-    -- Сохранение не ждёт конца копирования. После сна старая операция не повторяется
+    -- Save mid-copy. Resume without repeating completed work.
     local writer=vm.prepare(binary({{"sys",2,42,1},{"ret",2}},256))
     local folder={id=1,revision=1,cancel=function() end}
     function folder:commit(_,charge)
@@ -157,7 +157,8 @@ return function(lab)
     pc:run(16384)
     assert(pc:run(8)=="halt" and pc.cpu.value==0 and folder.saved)
 
-    -- Хост читает основу диска частями. За это время может смениться носитель или его содержимое
+    -- The host reads the base in chunks. Both the medium and its contents can change between
+    -- reads.
     do
         local source,park=new(image)
         source.bus:replace(Disk.memory("",32768))
@@ -185,7 +186,7 @@ return function(lab)
         assert(target.bus.drive.generation>sequence)
     end
 
-    -- Вставленную на ходу память и встроенное видео плата включит только после сброса
+    -- New RAM and onboard video take effect only after reset.
     local video=vm.prepare(binary({{"sys",2,26,1},{"ret",2}},256))
     pc,pool=new(video)
     pc.bus=lab.bus.new(pc,pc.hardware,nil,nil,{})
@@ -221,8 +222,8 @@ return function(lab)
     local pages={}
     function store.read(k) return pages[k] end
     function store.write(k,v) pages[k]=v return 0 end
-    -- Две разные прошивки делят лимит ОЗУ. Снимок до передачи управления диску
-    -- восстанавливается только на прошивке именно этого экземпляра.
+    -- Two firmware images share a RAM limit. Before disk handoff, the snapshot must resume with
+    -- the original firmware.
     do
         local custom=vm.prepare(binary({{"iconst",1,42},{"ret",1}},65535))
         local unit,mixed=new(image,Disk.open(store,65536),nil,custom)

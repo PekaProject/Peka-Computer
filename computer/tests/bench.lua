@@ -1,4 +1,4 @@
--- Один и тот же образ и ввод. Время подготовки и прогрев отделены от кадров
+-- Keep the image and input identical. Measure setup and warm-up separately.
 local function watch(mode)
     local reasons=require("jit.vmdef").traceerr
     local flushes,failures=0,0

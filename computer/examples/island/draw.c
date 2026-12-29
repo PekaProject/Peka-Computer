@@ -15,7 +15,7 @@ static int sine(int turn) {
     return turn & 128 ? -v : v;
 }
 
-/* Высота ребра в центре пикселя. У соседних граней совпадают границы */
+/* Sample at pixel centers so adjacent faces agree on shared edges. */
 static void edge(int *heights, int left, const Point *a, const Point *b) {
     if (a->x > b->x) {
         const Point *swap = a;
@@ -36,7 +36,7 @@ static void strip(int x, int y, int end, unsigned color) {
     for (; y < end; ++y) D2_PIXELS[y * D2_WIDTH + x] = color;
 }
 
-/* Четыре нижние вершины столбца идут от дальней к ближней */
+/* Bottom corners in back-to-front order. */
 static void column(const Column *cell, const Material *colors,
                    const Column *east, const Column *south,
                    const Point *a, const Point *b, const Point *c, const Point *d) {
@@ -73,7 +73,7 @@ void draw(const Island *model, const Camera *camera) {
             p->y = (164 * 256 + (u * s + v * c) * 3 + 128) / 256;
         }
     }
-    /* Обход от дальнего края к ближнему даёт порядок перекрытия без буфера глубины */
+    /* Draw back to front to avoid a depth buffer. */
     int dx = s < 0 ? -1 : 1, dz = c < 0 ? -1 : 1;
     for (int j = 0; j < SIDE; ++j) {
         int z = dz < 0 ? SIDE - 1 - j : j;

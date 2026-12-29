@@ -1,4 +1,4 @@
-/* Две программы D2B1 подряд. Вторую загружает ядро, файловая система не нужна */
+/* Put two D2B1 programs back to back. The kernel can load the second without a filesystem. */
 #include <d2_boot.h>
 #include <d2_video.h>
 #include <d2_process.h>

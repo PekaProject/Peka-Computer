@@ -258,7 +258,7 @@ return function(lab)
     audio:stopAll()
     assert(not next(active) and audio.bytes==3 and audio.played==34)
 
-    -- Тот же порт, что на реальном ПК. Диалог разрешения и микрофон заменяет источник PCM
+    -- A PCM source stands in for the permission prompt and microphone.
     do
         local grant,now,block=nil,0,"до доступа"
         local card=lab.sound.new({input={
@@ -309,7 +309,7 @@ return function(lab)
         assert(capture(-2)==-1 and not pc.stalled)
     end
 
-    -- Дорожка имеет свой регулятор, не занимает голос и не зависит от чужого ПК
+    -- Tracks have independent volume and don't consume a voice on either machine.
     local level,playing,closed
     output.track=function(slot,volume,loop)
         if slot~=17 then return nil end
@@ -364,7 +364,7 @@ return function(lab)
     assert(sound(20,0)==-1)
     pool:clear()
     assert(pool.count==0 and pool.bytes==0 and not two.sound)
-    -- Музыкальный выход может существовать отдельно от PCM
+    -- Music output also works without PCM.
     local live={}
     local music=lab.sound.new({
         track=function(slot,volume,loop)
@@ -406,7 +406,7 @@ return function(lab)
     assert(large:run(2)=="budget" and large.bytesRead==64 and large.cpu.status=="wait")
     assert(large.cpu:read(16,65)==source:sub(11,74).."\0")
     assert(not pcall(large.service,large),"Повторная обработка запроса внутри чтения")
-    -- Дескриптор уже прочитан, его нельзя подменить между квантами
+    -- The device already read this descriptor. A later write can't replace it between slices.
     large.cpu:write(0,reads(0,2048,0,1))
     state,used=large:run(1000)
     assert(state=="budget" and used==1000 and large.bytesRead==1001*64)
@@ -417,7 +417,7 @@ return function(lab)
     local overlap=read(0,0,0,65)
     assert(value(overlap)==65 and overlap.ioCost==1 and overlap.cpu:read(0,65)==source:sub(1,65))
 
-    -- Доходим до конца ресурса за пределами максимального размера образа D2IR
+    -- Read to the end of a resource larger than the maximum D2IR image.
     local blob=("0123456789abcdef"):rep(262144).."!"
     for _,mode in ipairs({"ref","auto"}) do
         local pc=pcFor({{"sys",2,7,1},{"ret",2}},65552,nil,mode)
@@ -443,7 +443,7 @@ return function(lab)
     state,used,pixels=display:run(10,true)
     assert(state=="frame" and used==2 and display.frames==1)
     assert(pixels==("\254\253\252\255\1\2\3\255"):rep(32000) and value(display)==1)
-    -- Проверяем каждый индекс, невыравненный буфер до конца ОЗУ и повторное использование карты
+    -- Test every index and reuse the card after an unaligned read at the end of RAM.
     local frames=pcFor({{"iconst",1,1},{"sys",2,8,1},{"iconst",1,769},{"sys",3,9,1},{"jmp",1}},64769)
     local indices={}
     for i=0,255 do indices[i+1]=string.char(i) end
@@ -466,7 +466,7 @@ return function(lab)
         local outside=pcFor({{"iconst",1,1},{"sys",2,8,1},{"iconst",1,addr},{"sys",3,9,1},{"ret",3}},64769)
         assert(value(outside)==-2 and outside.indexed and outside.frames==0)
     end
-    -- Проверка кадра до публикации и возврат к прежней палитре без переустановки
+    -- Validate before display. The previous palette should still work without another upload.
     local video=pcFor({{"iconst",1,32},{"sys",2,8,1},{"iconst",1,0},{"sys",2,26,1},
         {"sys",2,26,1},{"sys",2,26,1},{"iconst",1,800},{"sys",2,9,1},{"ret",2}},256800)
     video.cpu:write(0,reads(32,1,640,400)..reads(2,800,32,0).."\4\5\6")

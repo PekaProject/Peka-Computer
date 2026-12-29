@@ -1,4 +1,4 @@
--- Один коммутируемый мир. Поток никогда не блокирует исполнение другой машины
+-- A stream must never block another machine on the same LAN.
 local Lan={}
 Lan.__index=Lan
 local Nic={}
@@ -11,7 +11,7 @@ function Lan.new(bridge)
     return setmetatable({nodes={},links={},addresses={},bridge=bridge,radios={},byId={},revision=0},Lan)
 end
 
--- Номер инвентаря корпуса сохраняется в мире. Не используем 0 и 255 в конце
+-- Keep addresses stable across reloads. Skip 0 and 255 in the last octet.
 function Lan:attach(pc,key,id)
     if self.nodes[key] then self.nodes[key]:detach() end
     id=(id-1)%(65536*254)+1
@@ -26,7 +26,7 @@ function Lan:attach(pc,key,id)
     return nic
 end
 
--- Приоритет у готовой проводной линии. Свободный конец кабеля не мешает Wi-Fi
+-- Only a live cable takes priority over Wi-Fi.
 function Nic:update()
     self.wifiRevision=self.wifiRevision%2147483647+1
     local line=self.world.links[self.key]
@@ -64,8 +64,7 @@ local function checkConnections(nic)
     end
 end
 
--- Радиосеть и проводные порты роутера разделяют одну линию. Для роутера
--- за границей загруженных чанков остаётся только беспроводная часть
+-- Wired and wireless clients share a line. An unloaded router keeps only its wireless side.
 function Lan:connect(links,routers)
     self.links,self.radios,self.byId=links,{},{}
     for k,r in pairs(routers or {}) do
@@ -281,7 +280,7 @@ function Nic:dial(pid,host,port)
     return a.fd
 end
 
--- Только номера сокетов. Отключённый ПК не должен удерживаться в памяти
+-- Keep socket IDs so a disconnected machine can be collected.
 local function sent(nic,dst,target,fd)
     local q=nic.recent
     if not q then q={} nic.recent=q end
@@ -320,7 +319,7 @@ function Socket:sendto(host,port,data)
     return #data
 end
 
--- Сосед, ожидающий очередной пакет, может сам обслуживать ещё одного клиента
+-- A peer waiting for a packet may itself be serving another client.
 function Nic:partner(exclude)
     local q=self.recent
     if not q then return end
@@ -390,7 +389,7 @@ function Socket:read(cap)
     return n,table.concat(parts)
 end
 
--- Биты готовности. 1 - данные/EOF/accept, 2 - можно писать, 4 - установлено, 8 - нужна санкция игрока
+-- Ready bits: 1 data, EOF or accept, 2 writable, 4 connected, 8 awaiting permission.
 function Socket:poll(mask,wait)
     if self.error then return self.error end
     local events=4

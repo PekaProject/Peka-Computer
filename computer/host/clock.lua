@@ -1,4 +1,4 @@
--- Пройденное время вместе с ожиданием. Этот модуль никогда не попадает в VoxelCore
+-- Wall time includes time spent asleep.
 local ffi=require("ffi")
 local clock={}
 if ffi.os=="Windows" then
@@ -30,7 +30,7 @@ else
     function clock.sleep(seconds)
         local whole=math.floor(seconds)
         ts[0].sec,ts[0].nsec=whole,math.floor((seconds-whole)*1e9)
-        -- При прерывании сна оставшееся время пересчитает сам ПК
+        -- The machine recalculates the remaining delay after an interrupted sleep.
         ffi.C.nanosleep(ts,nil)
     end
 end

@@ -1,4 +1,4 @@
--- Порт 42 доступен ядру. Пути хоста в память гостя не передаются
+-- Kernel port 42 never exposes host paths to the guest.
 local bounded=require("vm.verify").bounded
 local M={entries=2048,bytes=64*1024*1024}
 local row=68
@@ -12,7 +12,7 @@ local function put(n)
     return string.char(n%256,math.floor(n/256)%256,math.floor(n/65536)%256,math.floor(n/16777216)%256)
 end
 
--- Во время COMMIT поток гостя ждёт, но остальные ПК продолжают работать
+-- COMMIT blocks only the calling guest.
 function M.step(pc)
     local job=pc.shareJob
     local used=0

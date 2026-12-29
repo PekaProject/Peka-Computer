@@ -1,4 +1,4 @@
--- Две независимые программы на необработанном диске, без PekOS
+-- Two independent programs on a raw disk.
 return function(lab)
     local disk=lab.read("kernel.img")
     local pool=lab.pool.new(lab.vm.prepare(lab.program("bios.d2")))

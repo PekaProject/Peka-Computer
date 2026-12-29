@@ -1,4 +1,4 @@
-"""Выполнение сценариев M1 в LuaJIT."""
+"""Run M1 tests under LuaJIT."""
 
 import argparse
 import os

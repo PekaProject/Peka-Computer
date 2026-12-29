@@ -1,4 +1,4 @@
--- Порт 37. Версия 1, одно сообщение до 32 КиБ, ответ в том же буфере
+-- Port 37 v1 accepts up to 32 KiB and writes the reply in place.
 local bounded=require("vm.verify").bounded
 local Net={}
 local function word(s,i)

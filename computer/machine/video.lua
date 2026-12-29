@@ -16,7 +16,7 @@ local function word(s,i)
     return a+256*b+65536*c+16777216*d
 end
 
--- Один запрос даёт полный снимок. Постоянная палитра порта 8 не меняется
+-- Return a full snapshot in one call. Leave the fixed port 8 palette alone.
 function Video.snapshot(pc,addr)
     local cpu=pc.cpu
     if not bounded(addr,0,cpu.size-32) then return end

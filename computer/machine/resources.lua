@@ -1,4 +1,4 @@
--- Хост предоставляет неизменяемые строки. Программа видит только номера и длины
+-- The host owns immutable byte strings. The guest sees IDs and lengths.
 local bounded=require("vm.verify").bounded
 local R={}
 local function word(s,i)
@@ -11,8 +11,7 @@ function R.request(cpu,resources,address)
     return R.decode(cpu,resources,cpu:read(address,16))
 end
 
--- Первые байты приёмника могут перекрыть сам запрос. Для продолжения
--- после гибернации сохраняем его исходные 16 байт
+-- The destination can overwrite the request itself. Keep the original 16 bytes across suspend.
 function R.decode(cpu,resources,descriptor)
     local data=resources[word(descriptor,1)]
     local offset,dst,count=word(descriptor,5),word(descriptor,9),word(descriptor,13)
@@ -20,7 +19,7 @@ function R.decode(cpu,resources,descriptor)
     return {data=data,offset=offset,dst=dst,count=count,done=0,descriptor=descriptor}
 end
 
--- Первую порцию в 64 байта оплачивает сама команда sys, остальные списывает ПК
+-- SYS pays for the first 64 bytes. Charge the rest to the machine.
 function R.transfer(cpu,r,credit)
     local n=math.min(r.count-r.done,credit*64)
     if n>0 then

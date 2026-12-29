@@ -1,4 +1,4 @@
--- ПК делят проверенный образ, но получают отдельные память, стек и устройства
+-- Share the verified image. Every instance gets its own stack, RAM and devices.
 local hardware=require("machine.hardware")
 local Computer=require("machine.computer")
 local Tasks=require("machine.tasks")
@@ -18,14 +18,14 @@ function Pool.new(image,ram_limit,count_limit,font,proof,version)
         images=weakValues(),loading={auto=weakValues(),ref=weakValues()}},Pool)
 end
 
--- Каждый запрос продвигает общий загрузчик на один шаг. Пока результат
--- не готов, его удерживают сами запросы, даже если первый ПК выключили.
+-- Each request advances the shared loader and keeps it alive even if the first machine shuts
+-- down.
 function Pool:loadImage(request,loader,mode)
     local binary=request.binary
     local image=self.images[binary]
     if image and (not mode or mode==image.mode) then return image end
-    -- Проверке без запуска достаточно ref. Готовый образ публикует
-    -- вызывающая сторона после проверки сигнатуры точки входа.
+    -- Use the reference interpreter for validation. Publish only after checking the entry point
+    -- signature.
     mode=mode or "ref"
     local pending=self.loading[mode]
     local job=request.job or pending[binary]
@@ -44,7 +44,7 @@ function Pool:loadImage(request,loader,mode)
     return job.result
 end
 
--- Меняем контекст только после проверки образа и успешного выделения новой памяти
+-- Switch contexts only after validation and allocation both succeed.
 function Pool:boot(pc,image,device)
     local bytes=self.bytes-pc.cpu.size+image.ram
     if image.ram>pc.hardware.ram then return -10 end
@@ -61,8 +61,7 @@ function Pool:boot(pc,image,device)
     pc.inputMode,pc.mouseQueue=nil,nil
     pc.pointerSpeed=nil
     pc.serial,pc.bytesRead,pc.ioCost="",0,0
-    -- После BIOS не повторяем Enter и не передаём очередь текста.
-    -- Физически зажатые Shift, Ctrl и Alt остаются в текущей маске
+    -- Discard BIOS text and Enter repeats. Keep Shift, Ctrl and Alt if still held.
     local keys=pc.keyboardState
     local left,right=bit.band(keys[0].mask,256+64+16777216),bit.band(keys[1].mask,896)
     pc:releaseKeys()
@@ -85,7 +84,7 @@ function Pool:acquire(id,firmware)
     return pc
 end
 
--- В очереди только машины, которым разрешена работа при закрытом экране
+-- Only enqueue machines allowed to run with the display closed.
 function Pool:setBackground(id,enabled)
     local pc=assert(self.entries[id],"Неизвестный ПК")
     if enabled and not pc.stalled then
@@ -109,7 +108,8 @@ function Pool:setBackground(id,enabled)
     end
 end
 
--- Экран и приоритетный фон пользуются одинаковым квантом, скоростью CPU и пределом кадра
+-- Priority background machines get the same slice, CPU rate and frame cap as the foreground
+-- machine.
 function Pool.runFrame(pc,credit,deadline,clock)
     local used=0
     while used<credit and clock()<deadline do
@@ -146,8 +146,7 @@ function Pool:backgroundFrame(pc,clock,deadline,stopped,present,serving)
     return spend(self,pc,credit,clock,deadline,stopped,present,serving)
 end
 
--- До трети одного кадра на двух адресатов, включая клиента общего сервера.
--- Обход не продолжается дальше и не зависит от числа ПК в мире.
+-- Spend at most a third of a frame on two peers. Stop there regardless of network size.
 function Pool:networkFrame(pc,clock,deadline,stopped,present)
     local first=pc.nic:partner()
     if not first then return end
@@ -159,8 +158,7 @@ function Pool:networkFrame(pc,clock,deadline,stopped,present)
     return first,second
 end
 
--- Список на один проход. Пока сосед работает, таймер может разбудить
--- ещё один ПК. Ему достанется место в следующем проходе
+-- Freeze the list for one pass. A machine woken by a timer joins the next pass.
 local function priorities(self,first,second,list,partners)
     local q=self.background
     local pos,count=self.priorityCursor,0
@@ -176,7 +174,7 @@ local function priorities(self,first,second,list,partners)
     return count
 end
 
--- Открытый ПК получает две доли времени после сети, но не меньше трети
+-- After networking, reserve two shares for the foreground and at least a third of the frame.
 function Pool:activeDeadline(now,deadline,first,second)
     local ready=priorities(self,first,second)
     return deadline-(deadline-now)*ready/(ready+2)
@@ -199,13 +197,13 @@ local function runGroup(self,count,clock,deadline,stopped,present,reserve,partne
                 n=n+1
                 ready[n],credits[n]=pc,rest
             end
-            -- После полного круга меняем первого. Если время вышло
-            -- посередине, очередь продолжится с первого пропущенного ПК
+            -- Rotate the starting point after a full pass. On timeout, resume at the first
+            -- skipped machine.
             if i==count and leader.queued then self.priorityCursor=leader.queueIndex end
         end
     end
-    -- Остаток забирает открытый ПК или те, кто не успел завершить кадр.
-    -- Для них продолжаем старый квант без повторной выдачи лимита команд
+    -- Resume unfinished slices with the remaining budget. Never grant a second instruction
+    -- allowance.
     for i=1,n do
         local pc=ready[i]
         ready[i]=nil
@@ -223,7 +221,7 @@ function Pool:priorityFrame(clock,deadline,stopped,present,first,second,reserve)
     runGroup(self,count,clock,deadline,stopped,present,reserve)
 end
 
--- Один сервер игры в LAN может одновременно обслуживать несколько экранов
+-- One LAN server can serve several displays at once.
 function Pool:serverFrame(clock,deadline,stopped)
     if clock()>=deadline then return end
     local partners
@@ -241,8 +239,8 @@ function Pool:serverFrame(clock,deadline,stopped)
     runGroup(self,count,clock,deadline,stopped,nil,false,partners)
 end
 
--- Сначала обслуживаем открытый экран. Если фон ушёл в ожидание, остаток
--- можно вернуть той же программе в пределах её исходного лимита команд.
+-- Run the foreground first. It can reclaim unused time only within its original instruction
+-- budget.
 function Pool:activeFrame(pc,credit,clock,deadline,stopped,present,first,second)
     local now=clock()
     if now>=deadline then return 0,"budget" end
@@ -258,8 +256,8 @@ function Pool:activeFrame(pc,credit,clock,deadline,stopped,present,first,second)
     return used,state,value
 end
 
--- Первый круг получает каждый готовый ПК. Остаток общего бюджета разрешаем
--- потратить у видимых экранов до следующего кадра, максимум восемь кругов
+-- Give every ready machine a turn. Visible displays can use spare time until the next frame, up
+-- to eight passes.
 function Pool:tick(clock,seconds,limit,stopped,present,separatePriority)
     local queue=self.background
     if #queue==0 then return 0 end
@@ -311,7 +309,7 @@ function Pool:tick(clock,seconds,limit,stopped,present,separatePriority)
     return total
 end
 
--- Остановившийся ПК может остаться в корпусе. Возвращаем его квоту сразу
+-- Release the quota as soon as the machine stops, even if it stays in the case.
 function Pool:release(pc)
     if pc.queued then self:setBackground(pc.queueId,false) end
     self.bytes=self.bytes-(pc.system and pc.system.bytes or pc.cpu.size)

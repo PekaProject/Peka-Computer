@@ -1,4 +1,4 @@
-/* Диагностика ПК. Работает с шиной через тот же SDK, что и другие программы */
+/* Diagnostics use the same bus API as guest applications. */
 #include "panel.h"
 #include "d2_boot.h"
 
@@ -24,7 +24,7 @@ static void probe(void) {
     }
 }
 
-/* Пишем только в пустой сектор или поверх собственной метки D2 */
+/* Only write to an empty sector or overwrite our own D2 marker. */
 static int stamp(d2_device *d, int write) {
     if (!d->value) return D2_NO_MEDIA;
     if (write && !(d->caps&D2_DISK_WRITABLE)) return D2_READ_ONLY;
@@ -46,8 +46,8 @@ static int stamp(d2_device *d, int write) {
     return 2;
 }
 
-/* До подтверждения сверяем все исходные байты и весь диапазон назначения.
-   Повтор разрешён для уже совпадающих страниц после прерывания копирования */
+/* Check both ranges before asking for confirmation. Matching pages may be left over from an
+ * interrupted copy. */
 static int copy_program(int selected, int commit) {
     static d2_boot_record header, destination;
     static unsigned data[4096],old[4096];
@@ -91,7 +91,7 @@ static int copy_program(int selected, int commit) {
     }
     if (header.checksum!=(a|(b<<16))) return D2_BAD_CHECKSUM;
     if (!commit) return ASK;
-    /* Только полностью записанный образ становится загрузочным */
+    /* Mark the image bootable only after the last write succeeds. */
     if (d2_disk_flush(dst)) return D2_IO_ERROR;
     header.first=1;
     int n=d2_disk_write(dst,0,1,&header);

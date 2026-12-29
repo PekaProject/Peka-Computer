@@ -1,5 +1,5 @@
--- Имена моделей принадлежат профилю ПК. Числовые индексы предметов остаются в адаптере
--- Общий предел для всех фоновых ПК за один тик мира
+-- The machine profile owns model names. Numeric item IDs belong to the host. Background machines
+-- share one budget per tick.
 local H={backgroundSeconds=0.001,backgroundLimit=262144,activeSeconds=0.009}
 local MiB=1024*1024
 
@@ -39,7 +39,7 @@ function H.floppy(part)
     return module and module.accepts=="floppy" or false
 end
 
--- Один и тот же выбор ячейки для быстрой установки в окне и предмета в руке.
+-- Both installation paths must pick the same slot.
 function H.target(parts,part)
     if H.media[part] then return H.bay end
     local first
@@ -52,7 +52,7 @@ function H.target(parts,part)
     return first
 end
 
--- Дисковые отсеки крепятся к корпусу независимо от платы
+-- Drive bays belong to the case, even without a motherboard.
 function H.change(parts,index,part)
     if not H.slots[index] or (part and not H.fits(index,part)) then return nil,"Деталь не подходит" end
     if index==1 and not part then
@@ -75,7 +75,7 @@ function H.memory(parts,banks)
     return total*MiB
 end
 
--- После сна учитываем только банки и видеовыходы, включённые до сохранения
+-- Resume only the banks and video outputs that were active at suspend time.
 function H.configure(parts,required,banks,outputs)
     for i,slot in ipairs(H.slots) do
         if parts[i] and not H.fits(i,parts[i]) then return nil,"Проверьте слот "..slot[2] end
@@ -102,7 +102,7 @@ function H.configure(parts,required,banks,outputs)
         disk=parts.medium and H.media[parts.medium].sectors}
 end
 
--- Событие приходит и при замене одной детали на другую той же модели
+-- Replacing a part with the same model still triggers a change.
 function H.replace(pc,index,part,device)
     local hw=pc.hardware
     if index==2 then
@@ -136,8 +136,7 @@ function H.replaceMedium(pc,device)
     pc.hardware.disk=device and device.sectors
 end
 
--- Скорость D2-100 задаётся профилем при 60 обновлениях в секунду
--- После сна или задержки хоста не догоняем больше двух интервалов
+-- D2-100 timing assumes 60 updates per second. Catch up at most two ticks after a stall.
 function H.budget(speed,base)
     local perTick=base*speed/100
     local rate=perTick*60

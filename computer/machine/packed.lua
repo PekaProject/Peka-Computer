@@ -1,4 +1,4 @@
--- Индексные поверхности I4. Все адреса относятся к памяти текущего процесса.
+-- I4 surfaces use addresses in the current process.
 local mem=require("machine.raster_memory")
 local word,range,overlap=mem.word,mem.range,mem.overlap
 local floor,min,max=math.floor,math.min,math.max
@@ -45,8 +45,8 @@ local function rect(m,dst,side,x,y,w,h,a,b,radius,outline,pattern,l,t,r,bot)
     return 0,16+(r-l)*(bot-t)
 end
 
--- center задаёт целую опорную точку. При чётной ширине гость выбирает,
--- в какую сторону округлить полпикселя до вычитания камеры.
+-- The guest rounds half-pixel offsets before subtracting the camera. The center is always
+-- integral.
 local function ellipse(m,dst,side,x,y,w,h,a,b,center,outline,pattern,l,t,r,bot)
     if w<1 or h<1 or w>65536 or h>65536 or outline<0 or outline>1 then return -2,0 end
     local cx,cy=x+(w-1)*0.5,y+(h-1)*0.5
@@ -103,7 +103,7 @@ local function blit(m,src,dst,pal,side,x,y,w,h,u,v,du,dv,flags,l,t,r,b)
     return 0,16+(b-t)*(r-l)
 end
 
--- Карта из байтов и атлас 16x16 тайлов 8x8. Маска банка меняет порядок страниц.
+-- Byte map and a 16x16 atlas of 8x8 tiles. The bank mask remaps pages.
 local function tile(m,map,bytes,stride,bank,col,row)
     local offset=row*stride+col
     if row>=0 and row<32768 and col>=0 and col<stride and offset<bytes then
@@ -144,8 +144,8 @@ local function grid(m,map,bytes,stride,bank,attrs,mask,show,src,dst,pal,x,y,w,h,
     return 0,cost
 end
 
--- Пропуск за границей только отключает запись. Шаг UV и ошибка Брезенхема
--- остаются теми же, что и при обходе всего отрезка.
+-- Clipping suppresses writes only. Advance UVs and the Bresenham error as if drawing the whole
+-- line.
 local function line(m,p,src,dst,pal,side,x,y,x1,y1,u,v,du,dv,flags,l,t,r,b,textured,mask)
     local dx,dy=math.abs(x1-x),-math.abs(y1-y)
     local sx,sy,err=x1>x and 1 or -1,y1>y and 1 or -1,dx+dy
@@ -183,7 +183,7 @@ local function line(m,p,src,dst,pal,side,x,y,x1,y1,u,v,du,dv,flags,l,t,r,b,textu
     return 0,16+steps*(textured and 2 or 1)
 end
 
--- Список масок до 32 бит. Четыре байта цвета: фон и перо для каждого из двух состояний узора.
+-- Masks are up to 32 bits wide. Each pattern state has a background and a pen color.
 local function glyph(m,dst,side,w,h,pad,pattern,l,t,r,b,x,y,mask,inks)
     for j=max(y,t),min(y+h,b)-1 do
         local row=dst+j*(side/2)
@@ -207,8 +207,7 @@ local function masks(m,size,src,dst,side,w,h,count,pad,pattern,l,t,r,b)
     return 0,16+(w+pad)*h*count
 end
 
--- Оба порта работают с тем же представлением I4. Здесь уже проверены
--- размер и границы поверхности, палитра и границы самого дескриптора.
+-- Both ports use the same I4 layout. The caller has checked the descriptor, surface and palette.
 Packed.rect,Packed.ellipse,Packed.blit=rect,ellipse,blit
 
 local function tiles(m,size,p,src,dst,pal,x,y,w,h,u,v,du,dv,flags,l,t,r,b,mask,isMap)

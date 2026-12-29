@@ -1,4 +1,4 @@
--- У каждой машины свой бюджет инструкций, у очереди общий лимит времени
+-- Each machine has an instruction budget. The queue shares one time limit.
 local Scheduler = {}
 Scheduler.__index = Scheduler
 local bounded = require("vm.verify").bounded
@@ -27,7 +27,7 @@ function Scheduler:submit(cpu,credit)
     return job
 end
 
--- Время проверяется между квантами. После out задачу возвращает в очередь хост
+-- Check the clock between slices. After out, the host requeues the task.
 function Scheduler:pump(deadline)
     local total,slices=0,0
     while self.head and self.clock()<deadline do

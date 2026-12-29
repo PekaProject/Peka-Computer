@@ -41,7 +41,7 @@ return function(lab)
     assert(not h.configure(parts))
     parts.medium=false
     assert(not h.configure(parts).fdd and not h.accepts(parts,"d2_disk"))
-    -- Модуль без привода занимает тот же отсек, но не создаёт устройство FDD.
+    -- The alternative module occupies the drive bay without creating an FDD.
     h.parts.test_panel={"bay","Панель"}
     parts[h.bay]="test_panel"
     assert(h.fits(h.bay,"test_panel") and not h.accepts(parts,"d2_disk") and not h.configure(parts).fdd)
@@ -91,7 +91,7 @@ return function(lab)
     assert(failed and not pool.entries.broken and #pool.background==2 and pool.count==3)
     pool:clear()
     assert(#pool.background==0 and pool:tick(clock,1,10)==0)
-    -- Ближний экран использует остаток только после первого обхода очереди
+    -- Nearby displays can use spare time only after the first pass.
     local fast,slow=pool:acquire("visible"),pool:acquire("other")
     fast.nearScreen=true
     fast.priority,slow.priority=true,true
@@ -101,7 +101,7 @@ return function(lab)
     local now=0
     local function timer() return now end
     assert(pool:tick(timer,1,98304,nil,nil,true)==0)
-    -- После работы сети из девяти единиц времени осталось шесть.
+    -- The network used three of the nine time units.
     assert(pool:activeDeadline(3,9)==6 and pool:activeDeadline(3,9,fast,slow)==9)
     assert(pool:activeDeadline(3,9,fast)==7)
     local order={}
@@ -117,8 +117,7 @@ return function(lab)
     assert(#order==4 and order[3]==fast and order[4]==slow)
     pool:priorityFrame(timer,8,nil,nil,fast)
     assert(#order==5 and order[5]==slow)
-    -- Два готовых ПК уступили время. Открытый продолжает только с остатком
-    -- лимита команд, но не запускает ещё один кадр после показа.
+    -- Two machines yielded. The active one can finish its slice, but can't start a second frame.
     local grants={}
     local active={run=function(_,limit)
         grants[#grants+1]=limit
@@ -157,7 +156,7 @@ return function(lab)
     assert(pool:tick(timer,1,98304)==32768 and fast.cpu.steps==131072)
     now=11
     assert(pool:tick(timer,1,98304)==98304 and fast.cpu.steps==196608)
-    -- Удаление текущего ПК из очереди не должно пропускать его соседа.
+    -- Removing the current machine must not skip its successor.
     local third=pool:acquire("third")
     third.priority=true
     pool:setBackground("third",true)
@@ -173,7 +172,7 @@ return function(lab)
     now=11
     pool:clear()
     assert(pool.priorityCount==0 and pool:activeDeadline(0,1)==1)
-    -- Два занятых ПК оставляют время для ввода на третьем и дорабатывают остаток
+    -- Two busy machines must leave time for input on a third.
     do
         now=0
         local grants=0
@@ -203,7 +202,7 @@ return function(lab)
         local a,b=pool.entries.busy1,pool.entries.busy2
         assert(a.fastUsed==4*32768 and b.fastUsed==4*32768)
         assert(pool.runFrame(a,32768,now,timer)==0 and now==8)
-        -- Два клиента используют один сервер LAN. Он получает только одну квоту
+        -- The LAN server gets one allowance even with two clients.
         local host=pool:acquire("host")
         host.fastGrant=a.fastGrant
         host.run=function(pc)
@@ -219,7 +218,7 @@ return function(lab)
         pool:clear()
         now=11
     end
-    -- Активный клиент даёт соседям не более трети кадра даже через общий сервер
+    -- A shared server can't push peer time over a third of the frame.
     local peer={nic={}}
     local server={nic={partner=function() return peer end}}
     local client={nic={partner=function() return server end}}

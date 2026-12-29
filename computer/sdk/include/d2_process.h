@@ -10,7 +10,7 @@ enum {
     D2_CALL_MAX=32768, D2_TASKS=16
 };
 
-/* D2_RUN возвращает причину D2_FAULT в поле value */
+/* D2_RUN reports the cause of D2_FAULT in value. */
 enum {
     D2_FAULT_OTHER=-200, D2_FAULT_MEMORY=-201, D2_FAULT_DIVISION=-202,
     D2_FAULT_CONVERSION=-203, D2_FAULT_STACK=-204, D2_FAULT_SIGNATURE=-205,
@@ -38,13 +38,13 @@ static inline int d2_control(d2_task *t) {
     return d2_sys(D2_TASK,(int)(__UINTPTR_TYPE__)t);
 }
 
-/* Размер ОЗУ для запуска или ошибка загрузчика. Свободный слот не нужен */
+/* Required RAM or a loader error. No free process slot needed. */
 static inline int d2_validate(const void *image,unsigned bytes) {
     d2_task t={.op=D2_VALIDATE,.address=(unsigned)(__UINTPTR_TYPE__)image,.bytes=bytes};
     return d2_control(&t);
 }
 
-/* Для программ с прямой загрузкой D2_CALL недоступен */
+/* Directly booted programs can't use D2_CALL. */
 static inline int d2_request(unsigned op, unsigned fd, unsigned pos, unsigned flags,
                              const void *buf, unsigned input, unsigned output) {
     d2_call c={1,op,fd,pos,flags,(unsigned)(__UINTPTR_TYPE__)buf,input,output};

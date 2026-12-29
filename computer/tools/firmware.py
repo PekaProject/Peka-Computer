@@ -1,4 +1,4 @@
-"""Прошивка M1 и диски, которые загружаются без PekOS."""
+"""Build M1 firmware and bootable media."""
 
 import argparse
 from pathlib import Path

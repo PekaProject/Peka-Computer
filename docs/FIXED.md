@@ -1,63 +1,67 @@
-# Порт 45. Регистровые операции 16.16
+# Port 45. Fixed-point register operations
 
-M1 может исполнять короткие участки регистрового кода в ОЗУ задачи. Это дополнительное устройство компьютера. Оно использует обычный `sys`, [набор команд D2IR](https://github.com/PekaProject/D2/blob/main/docs/D2IR.md) не меняется. Профиль версии 1 соответствует раскладке 32-битной сборки z8lua. Другим клиентам нужна та же раскладка либо адаптер.
+English · [Русский](ru/FIXED.md)
 
-[Заголовок SDK](../computer/sdk/include/d2_fixed.h) содержит дескрипторы и номера операций. Гостевой адаптер проверяет смещения при сборке, [обработчик](../computer/machine/fixed.lua) проверяет адреса при каждом запросе.
+The M1 can run short stretches of register code in a task's RAM. This optional device uses a regular `sys` call and the standard [D2IR instruction set](https://github.com/PekaProject/D2/blob/main/docs/D2IR.md). Profile 1 matches the 32-bit z8lua layout. Other clients need the same layout or an adapter.
 
-## Выполнение
+The [SDK header](../computer/sdk/include/d2_fixed.h) defines descriptors and operation numbers. The guest adapter checks offsets at build time. The [handler](../computer/machine/fixed.lua) checks addresses on every request.
 
-1. Вызовите `d2_fx_available()`. Аргумент -1 порта 45 запрашивает версию. Без поддержки продолжайте исполнение в программе.
-2. Обнулите `d2_fx`. Укажите текущий кадр, лимит от 1 до 512 и нужные таблицы. Уменьшите лимит перед отладочной ловушкой или периодическим вызовом обработчика прерываний.
-3. `d2_fx_run(&request)` выставляет размер 64 и версию 1. Результат - число выполненных команд. Уменьшите на него собственный счётчик. Обновите текущий кадр и верх стека.
-4. При `more=1` закончилось место в порции или достигнут предел графической работы. Можно передать следующую порцию, если нет открытых результатов. Иначе продолжайте с текущего PC в интерпретаторе. Ноль означает, что первую команду предстоит исполнить программно. При неверном заголовке, лимите или основном диапазоне порт вернёт -2.
+## Execution
 
-Порт не получает текст программы, адреса хоста или функции обратного вызова. Любой указатель относится к памяти вызывающей задачи. Устройство не создаёт объекты и не увеличивает стек. Расширение таблиц, разрешение коллизий, вызовы метаметодов и работа со сборщиком мусора остаются в интерпретаторе. Он также обрабатывает переменное число аргументов и выход из внешнего кадра.
+1. Call `d2_fx_available()`. Argument -1 on port 45 queries the version. Fall back to the program when unavailable.
+2. Zero `d2_fx`. Set the current frame, a limit of 1-512 and the required tables. Reduce the limit before a debug trap or periodic interrupt handler.
+3. `d2_fx_run(&request)` sets size 64 and version 1. Subtract the returned instruction count from your own budget. Update the current frame and stack top.
+4. `more=1` means the batch hit its instruction or graphics limit. Submit another batch if there are no open results. Otherwise continue at the current PC in the interpreter. A zero return leaves the first instruction to software. Invalid headers, limits or primary ranges return -2.
 
-Запрос стоит 16 шагов плюс 8 за каждую выполненную команду и обычная стоимость выполненных операций I4. После команды, доведшей сумму графической работы до 4096 шагов, порция завершается. Остаток стоимости переносится между квантами ПК.
+All pointers refer to the calling task. The port accepts no source text, host addresses or callbacks. The interpreter retains object allocation, stack growth, table expansion, collisions, metamethods, garbage collection, variable arguments and returns from the outer frame.
 
-## Дескриптор
+A request costs 16 steps plus 8 per instruction and normal I4 work. The batch ends after an instruction brings graphics work to 4096 steps. Remaining cost carries between slices.
 
-Все слова по 4 байта, little-endian. Смещения в таблицах даны в байтах. Нулевой адрес отключает дополнительный буфер.
+## Descriptor
 
-| Смещение | Поле | Содержимое |
+Words are four bytes, little-endian. Offsets below are in bytes. Zero disables an optional buffer.
+
+| Offset | Field | Contents |
 | --- | --- | --- |
 | 0, 4 | `size, version` | 64, 1 |
-| 8 | `frame` | Адрес текущего кадра. Обновляется при вызове и возврате |
-| 12 | `limit` | Бюджет команд |
-| 16 | `stack_end` | Верхняя граница выделенного стека. Ноль запрещает вход в следующий кадр |
-| 20 | `memory` | Окно из 65536 байтов для операций доступа по 16-битному адресу |
-| 24 | `bindings` | 1024 байта. Индекс функции гостя выбирает однобайтный код операции из SDK. Ноль оставляет функцию гостю |
-| 28 | `index_key` | Адрес интернированного имени `__index` |
-| 32 | `surface` | Адрес `d2_fx_surface` |
-| 36 | `io` | Начало 256 байтов регистров. Записи в них обрабатывает гость |
-| 40, 44 | `sine, arctan` | Таблицы 4097 и 2049 значений u16 для квантованных углов |
-| 48 | `next_fn` | Номер функции обхода таблицы, привязанной к `D2_FX_NEXT` |
-| 52 | `random_state` | Адрес 32-битного состояния xorshift32 |
-| 56, 60 | `open_top, more` | При положительном результате первый свободный адрес после открытых результатов (ноль для обычного верха кадра) и признак границы порции |
+| 8 | `frame` | Current frame address, updated on calls and returns |
+| 12 | `limit` | Instruction budget |
+| 16 | `stack_end` | Upper bound of the allocated stack. Zero blocks entry into the next frame |
+| 20 | `memory` | 65536-byte window for 16-bit addresses |
+| 24 | `bindings` | 1024 bytes. A guest function index selects one SDK opcode byte. Zero leaves it to the guest |
+| 28 | `index_key` | Interned `__index` name |
+| 32 | `surface` | Address of `d2_fx_surface` |
+| 36 | `io` | Start of 256 register bytes. The guest handles writes |
+| 40, 44 | `sine, arctan` | Tables of 4097 and 2049 u16 values for quantized angles |
+| 48 | `next_fn` | Table iterator function bound to `D2_FX_NEXT` |
+| 52 | `random_state` | Address of the 32-bit xorshift32 state |
+| 56, 60 | `open_top, more` | On success, the first free address after open results (zero for normal frame top) and a batch boundary flag |
 
-Привязки устанавливает гость до запуска пользовательского кода. Устройство сопоставляет номера функций, поэтому копирование ссылки сохраняет ускорение, а замена функции в таблице не передаёт его новой функции.
+Set bindings before user code runs. Matching uses function numbers. Copying a function reference keeps acceleration. Replacing the function in a table leaves the new one unbound.
 
-## Представление данных
+## Data layout
 
-Значение занимает восемь байтов. Первое слово содержит число, указатель или индекс функции, второе - тег. Числа знаковые 16.16. Теги профиля - 0 для nil, 1 для булева значения, 3 для числа, 22 для встроенной функции, 68 и 84 для короткой и длинной строки, 69 для таблицы, 70 и 102 для замыканий программы и библиотеки. Внутренний тег 18 зарезервирован для индекса цикла `EACH`. Он допустим только в управляющем регистре проверенной последовательности `CALL, JMP, ..., TFORCALL, TFORLOOP`. При остановке между командами гость должен уметь продолжать такой цикл.
+Each value occupies eight bytes. The first word is a number, pointer or function index. The second is a tag. Numbers are signed 16.16. Tags are 0 for nil, 1 for boolean, 3 for number, 22 for a built-in function, 68 and 84 for short and long strings, 69 for a table, 70 and 102 for program and library closures.
 
-| Объект | Поля |
+Internal tag 18 holds an `EACH` index only in the control register of a verified `CALL, JMP, ..., TFORCALL, TFORLOOP` sequence. The guest must be able to resume the loop between instructions.
+
+| Object | Fields |
 | --- | --- |
-| Кадр | Функция, верх, предыдущий и следующий кадр на 0, 4, 8, 12. Число результатов i16 на 16, статус на 18, база регистров и PC на 24 и 28 |
-| Замыкание | Прототип на 12 и адреса захваченных переменных с 16. У каждой переменной адрес значения на 8. У библиотечного замыкания на 12 номер функции, с 16 сами значения |
-| Прототип | Адрес констант на 8, начало команд на 12, число вложенных прототипов на 56. Байты 76-78 задают число параметров, переменную арность и размер стека |
-| Таблица | Флаги и степень двойки для числа узлов на 6 и 7. Длина массива, адрес массива и адрес узлов на 8, 12 и 16. Метатаблица на 24, порядковый номер для хеширования на 32 |
-| Узел | Значение на 0, ключ на 8, ссылка на следующий узел на 16. Размер 20 |
-| Строка | Хеш на 8, длина на 12, байты с 16 |
+| Frame | Function, top, previous and next at 0, 4, 8, 12. Result count i16 at 16, status at 18, register base and PC at 24 and 28 |
+| Closure | Prototype at 12 and upvalue addresses from 16. Each upvalue has its value address at 8. Library closures store a function number at 12 and values from 16 |
+| Prototype | Constants at 8, code at 12 and nested prototype count at 56. Bytes 76-78 hold parameter count, vararg flag and stack size |
+| Table | Flags and log2 of node count at 6 and 7. Array length, array address and nodes at 8, 12 and 16. Metatable at 24, hash sequence number at 32 |
+| Node | Value at 0, key at 8, next link at 16. Size 20 |
+| String | Hash at 8, length at 12, bytes from 16 |
 
-Команда занимает слово. Младшие 6 бит задают операцию, следующие 8 - A, далее 9 бит C и 9 бит B. Для операнда RK значения 0-255 выбирают регистр, 256-511 - константу. У относительного перехода старшие 18 бит содержат смещение в командах от следующей позиции со смещением нуля на 131071. Нумерацию задаёт проверенный при сборке профиль z8lua.
+Each instruction is one word. From the low end, the opcode takes 6 bits, A takes 8 and C and B take 9 each. RK values 0-255 select registers and 256-511 select constants. Relative jumps use the high 18 bits with bias 131071, measured in instructions from the next position. The build checks opcode numbering against the z8lua profile.
 
-Поиск ограничен восемью узлами и шестью уровнями табличного `__index`. Обход `next` проверяет до 32 позиций за раз. При превышении границы гость продолжает с той же команды. Запись допустима в существующую ячейку или в пустой основной хеш-узел для короткой строки. Если запись потребует барьера сборщика мусора, операция останется в программе. Передача большого графического запроса не даёт бесконечного бюджета исполнения циклу.
+Lookup stops after eight nodes or six levels of table `__index`. `next` examines up to 32 slots. At a limit the guest resumes at the same instruction. Writes target existing slots or an empty primary hash node for a short string. Operations requiring a GC barrier stay in the interpreter. Graphics requests remain subject to the batch budget.
 
-## Поверхность
+## Surface
 
-Девять слов `d2_fx_surface` задают сторону, буфер пикселей, палитру, обрезку, камеру, перо, узор, адрес шаблона [I4](RASTER.md#поверхности-i4) и адрес необязательного `d2_fx_font`. Обрезка - четыре байта с исключёнными правой и нижней границами. Камера - два i16, перо - байт, узор - u16 и байт прозрачности. В шаблоне используются адрес атласа, параметры карты, маски и точность UV. Камера и границы фиксируются на время запроса. При переназначении памяти гость обновляет шаблон до следующего вызова.
+Nine words in `d2_fx_surface` describe side length, pixels, palette, clipping, camera, pen, pattern, the [I4 template](RASTER.md#i4-surfaces) and an optional `d2_fx_font`. Clipping is four bytes with exclusive right and bottom edges. The camera uses two i16 values, the pen one byte and the pattern a u16 and transparency byte. The template supplies atlas address, map settings, masks and UV precision. Camera and bounds stay fixed for a request. Update the template after remapping memory and before the next call.
 
-Шрифт задаётся шестью словами. Ширина и высота маски занимают первые два, произведение от 1 до 31. Затем идут шаг по горизонтали и высота строки от 1 до 32, указатель на массив из 256 масок u32 и адрес двух байтов курсора X и Y. Биты маски идут по строкам слева направо, младший бит соответствует правому нижнему пикселю. Отрицательная маска отмечает управляющий символ. При таком символе, длине больше 64 байтов или нулевом адресе шрифта программа сама обрабатывает всю строку. Это же правило действует при печати от текущего курсора, если строка не помещается по высоте.
+The first two of six font words give mask width and height with a product of 1-31. Horizontal advance and line height are 1-32. The last two words point to 256 u32 masks and the X and Y cursor bytes. Bits run left to right in rows with the low bit at the bottom right. A negative mask denotes a control character. The guest handles the whole string if it contains one, exceeds 64 bytes or has no font address. The same applies if printing at the cursor would exceed the available height.
 
-Запись меняет только память процесса. Для вывода по-прежнему нужен видеопорт. Проверка устройства доступна через `task test -- --suites fixed,raster`.
+Only process memory changes. Use a video port to present the result. Run `task test -- --suites fixed,raster` to exercise the device.

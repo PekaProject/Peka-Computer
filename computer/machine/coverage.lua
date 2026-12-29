@@ -1,5 +1,4 @@
--- Разбиение экрана на видимые отрезки. Ни один адрес гостя не остаётся
--- рабочим указателем после возврата. До успеха выходные буферы не меняются
+-- Build visible spans without retaining guest pointers. Only commit output buffers on success.
 local Float=require("vm.float")
 local mem=require("machine.raster_memory")
 local word,range,overlap=mem.word,mem.range,mem.overlap
@@ -32,7 +31,7 @@ local function sweep(s,ne,left,top,right,bottom,base,limit,cost)
             checkpoint=cost
             coroutine.yield(nil,cost)
         end
-        -- Сдвиг и устойчивая сортировка. Новые рёбра идут раньше старых при равенстве x
+        -- Stable order for equal x, with new edges ahead of existing ones.
         local count=0
         for i=1,n do
             local a=active[i]
@@ -120,7 +119,7 @@ local function sweep(s,ne,left,top,right,bottom,base,limit,cost)
     return k,cost+4*k
 end
 
--- Разный порядок пересечений на каждой строке порождает много боковых трасс
+-- Changing intersection order on every scanline creates too many side traces.
 if jit and jit.off then jit.off(sweep) end
 
 return function(q,m,size)

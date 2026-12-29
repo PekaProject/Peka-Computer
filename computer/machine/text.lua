@@ -1,4 +1,4 @@
--- Отдельная очередь для печатного текста и клавиш редактирования
+-- Text and editing keys have a separate queue.
 local Text={}
 local limit=1024
 local function push(q,ch)

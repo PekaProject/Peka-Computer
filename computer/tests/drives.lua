@@ -67,7 +67,7 @@ return function(lab)
     s.files.h1="broken"
     assert(not Disk.open(s,262144))
 
-    -- Короткое чтение при подключении и сразу после записи индекса
+    -- Short reads at mount and just after the index write.
     local t=store()
     d=assert(Disk.open(t,256))
     assert(d:transfer(31,2,a..a))
@@ -75,7 +75,7 @@ return function(lab)
     assert(d:transfer(31,2,b..b) and d.generation==2)
     t.left=1
     d=assert(Disk.open(t,256))
-    -- После обрыва третьей записи резервный индекс должен вернуть обе A
+    -- After the third write fails, the backup index must recover both A pages.
     t.failed="p2_3"
     assert(select(2,d:transfer(31,2,string.rep("C",1024)))==-6)
     local saved=t.files.h0
@@ -106,8 +106,7 @@ return function(lab)
     assert(not gc.files.p1_1 and not gc.files.p1_2 and not gc.files.p1_3)
     lab.record("Сектора","границы, нули, квота, две страницы, обрыв записи и восстановление индекса")
 
-    -- Адаптер с контрольным чтением в том же потоке возвращает реальные байты.
-    -- Последняя изменённая страница доступна без повторного открытия файла.
+    -- A readback on the same stream must see the latest page without reopening the file.
     local streams=store()
     streams.stream=true
     d=assert(Disk.open(streams,128))
@@ -122,7 +121,7 @@ return function(lab)
     assert(d.recovery and d:transfer(31,2)==a..b)
     lab.record("Потоки","контроль страницы и индекса до публикации, откат при усечении")
 
-    -- Стирание исходных данных должно пережить повторное открытие диска
+    -- Erasing data from the base image must survive a remount.
     local factory=store()
     factory.base=a:rep(32)..b
     d=assert(Disk.open(factory,128))
@@ -135,7 +134,7 @@ return function(lab)
     assert(factory.base==a:rep(32)..b)
     lab.record("Заводская основа","разреженное чтение, замена нулями и сохранение изменённых страниц")
 
-    -- Детерминированное сравнение с плоской моделью с частым закрытием носителя
+    -- Compare against a flat reference disk across repeated remounts.
     local media,model=store(),{}
     for i=1,97 do model[i]=z end
     local seed=57
@@ -223,7 +222,7 @@ return function(lab)
         exercise(mode,false)
         exercise(mode,true)
     end
-    -- Смена диска в середине сквозной записи. Оба носителя остаются целы
+    -- Swap media during a write. Neither disk should change.
     local code={{"sys",2,23,1},{"ret",2}}
     local blob=lab.vm.encode({{types="ii",params=0,result="i",code=code}},{ram=544})
     local pc=lab.computer.new(lab.vm.prepare(blob))

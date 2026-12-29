@@ -10,7 +10,7 @@ enum {
     D2_SHARE_ENTRIES=2048, D2_SHARE_BYTES=64*1024*1024, D2_SHARE_BLOCK=65536
 };
 
-/* Передаём имя одного компонента. Корневой каталог имеет номер 0 */
+/* Pass one path component at a time. Directory 0 is the root. */
 typedef struct {
     d2_u32 id, parent, type, bytes, revision;
     char name[48];

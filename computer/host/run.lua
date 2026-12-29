@@ -1,4 +1,4 @@
--- Запуск готового образа. Содержимое serial отправляем в stdout
+-- Run a D2IR image and forward serial output to stdout.
 local dir=arg[0]:match("^(.*[/\\])") or "./"
 local host=dofile(dir.."host.lua")
 host.configureD2()

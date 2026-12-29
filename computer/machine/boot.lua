@@ -1,4 +1,4 @@
--- Прошивка читает загрузочную запись. Контроллер переносит тело по частям
+-- Firmware reads the boot record. The controller transfers the rest in chunks.
 local Disk=require("machine.sectors")
 local access=require("machine.bus").access
 local Boot={}

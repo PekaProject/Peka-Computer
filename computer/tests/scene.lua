@@ -1,4 +1,4 @@
--- Ресурсы тестового города собираются до запуска таймера. Изображение 8 бит на пиксель.
+-- Build the city before starting the timer. The frame uses one byte per pixel.
 local floor, abs, sin, cos, pi = math.floor,math.abs,math.sin,math.cos,math.pi
 local band, shr = bit.band,bit.rshift
 local scene = {screen=98304,size=162304}
@@ -139,7 +139,7 @@ end
 
 local function trunc(x) return x<0 and math.ceil(x) or floor(x) end
 
--- Независимый расчёт той же проекции. Данные и числа хранятся напрямую в Lua.
+-- Reference projection using native Lua numbers and tables.
 function scene.direct(m,phase)
     local dx,dy,offset=direction(phase)
     dx,dy=dx/65536,dy/65536

@@ -3,8 +3,7 @@
 
 #include "d2.h"
 
-/* Необязательное ускорение регистрового кода с числами 16.16 на M1.
-   Формат стека, тегов и команд описан в docs/FIXED.md. */
+/* Optional M1 acceleration for 16.16 register operations. See docs/FIXED.md for the guest layout. */
 enum {
     D2_FX_VERSION=1, D2_FX_LIMIT=512, D2_FX_BINDINGS=1024,
     D2_FX_MIN=1, D2_FX_MAX, D2_FX_MID, D2_FX_FLOOR, D2_FX_CEIL, D2_FX_ABS, D2_FX_SIGN,
@@ -19,18 +18,18 @@ enum {
     D2_FX_SAMPLE, D2_FX_STORE, D2_FX_CURSOR_TAG=18
 };
 
-/* Кодировка и начертание задаются программой. 256 масок u32,
-   старший бит передаёт управление обратно интерпретатору. */
+/* Guest-defined encoding and glyphs. The high bit of each of the 256 masks defers to the
+ * interpreter. */
 typedef struct {
     unsigned width,height,advance,line,masks,cursor;
 } d2_fx_font;
 
-/* Квадратная поверхность I4, границы обрезки в байтах, камера в int16.
-   Адреса и номера функций принадлежат только вызывающей задаче. */
+/* Square I4 surface with byte-sized clip bounds and an int16 camera. Addresses and function
+ * IDs belong to the caller. */
 typedef struct {
     unsigned side,pixels,palette,clip,camera,pen,pattern;
-    unsigned tiles; /* d2_packed с параметрами атласа, UV и карты */
-    unsigned font;  /* необязательный d2_fx_font */
+    unsigned tiles; /* d2_packed with atlas, UV and map parameters */
+    unsigned font;  /* optional d2_fx_font */
 } d2_fx_surface;
 
 typedef struct {
@@ -42,8 +41,8 @@ static inline int d2_fx_available(void) {
     return d2_sys(D2_FIXED,-1)==D2_FX_VERSION;
 }
 
-/* Возвращает число исполненных команд. Указатель frame и PC обновляются
-   только до первой команды, которой нужен обычный интерпретатор. */
+/* Returns the instruction count. Leave frame and PC at the first instruction that needs the
+ * interpreter. */
 static inline int d2_fx_run(d2_fx *q) {
     q->size=sizeof(*q);
     q->version=D2_FX_VERSION;

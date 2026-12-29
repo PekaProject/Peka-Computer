@@ -11,7 +11,7 @@ static const d2_u8 palette[256][3]={
     {16,36,104}, {195,198,199}, {16,18,36}, {222,110,56}
 };
 
-/* Буфер входит в раскладку ОЗУ. Начальные нули не увеличивают образ прошивки */
+/* Reserve RAM without padding the firmware image with zeroes. */
 static d2_u8 screen[WIDTH*HEIGHT];
 
 static void present(void) {
