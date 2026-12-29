@@ -30,37 +30,42 @@ local function mount(bus,device,disk)
     device.travel,device.head,device.quietUntil=nil,nil,nil
     device.generation=nextId(bus)
     device.value=disk and disk.sectors or 0
-    device.caps=(device.kind==6 and 4 or 0)+(disk and ((disk.recovery or disk.store.readonly) and 1 or 3) or 0)
+    local slot=device.kind==6 and 4 or device==bus.secondary and 8 or 0
+    device.caps=slot+(disk and ((disk.recovery or disk.store.readonly) and 1 or 3) or 0)
 end
 
 -- Порядок перечисления остаётся таким же, как при включении с теми же деталями
 local function add(bus,kind,caps,value)
     local d={kind=kind,caps=caps,value=value,handle=nextId(bus),generation=0}
     local i=#bus.devices+1
-    while i>1 and bus.devices[i-1].kind>kind do i=i-1 end
+    while i>1 and (bus.devices[i-1].kind>kind or kind==5 and bus.devices[i-1]==bus.secondary) do i=i-1 end
     table.insert(bus.devices,i,d)
     bus.handles[d.handle]=d
     return d
 end
 
-function Bus:remove(kind)
+function Bus:remove(kind,device)
     for i,d in ipairs(self.devices) do
-        if d.kind==kind then
+        if d.kind==kind and (not device or device==d) then
             if d.disk then mount(self,d,nil) end
             self.handles[d.handle]=nil
             table.remove(self.devices,i)
             if d==self.hdd then self.hdd=nil end
+            if d==self.secondary then self.secondary=nil end
             if d==self.drive then self.drive=nil end
             return
         end
     end
 end
 
-function Bus:setHdd(disk)
-    if self.hdd then self:remove(5) end
+function Bus:setHdd(disk,secondary)
+    local slot=secondary and "secondary" or "hdd"
+    if self[slot] then self:remove(5,self[slot]) end
     if disk then
-        self.hdd=add(self,5)
-        mount(self,self.hdd,disk)
+        local device=add(self,5)
+        self[slot]=device
+        if secondary then device.model="HD"..disk.sectors/2048 end
+        mount(self,device,disk)
     end
 end
 
@@ -77,13 +82,14 @@ function Bus:setSound(sound,cpu)
     if sound then add(self,4,sound:request(cpu,20,0),0) end
 end
 
-function Bus.new(pc,config,hdd,floppy,ports)
+function Bus.new(pc,config,hdd,floppy,ports,secondary)
     local bus=setmetatable({devices={},handles={},sequence=0,models=config.models or {}},Bus)
     add(bus,1,0,config.speed)
     add(bus,2,0,config.ram)
     if config.outputs~=0 then add(bus,3,(config.outputs==1 and 127 or 255)+(config.raster and 256 or 0),320*200) end
     if pc.sound then add(bus,4,pc.sound:request(pc.cpu,20,0),0) end
     bus:setHdd(hdd)
+    bus:setHdd(secondary,true)
     bus:setDrive(config.fdd,floppy)
     if pc.since then add(bus,7,pc.rtc and 1 or 0,1000) end
     add(bus,8,3,1024)
@@ -137,7 +143,7 @@ function Bus:close()
         if device.disk then device.disk:close() end
         if device.port then USB.close(device) end
     end
-    self.handles,self.devices,self.drive,self.hdd,self.usb={},{},nil,nil,nil
+    self.handles,self.devices,self.drive,self.hdd,self.secondary,self.usb={},{},nil,nil,nil,nil
 end
 
 -- Порт 43. Нулевой дескриптор описывает саму плату

@@ -11,6 +11,7 @@ enum {
     D2_DEV_USB = 14, /* value - разъём 1 или 2, caps - версия протокола или 0 */
     D2_DISK_READ = 1, D2_DISK_WRITE = 2, D2_DISK_FLUSH = 3,
     D2_DISK_READABLE = 1, D2_DISK_WRITABLE = 2, D2_DISK_REMOVABLE = 4,
+    D2_DISK_SECONDARY = 8,
     D2_SECTOR_SIZE = 512, D2_MAX_SECTORS = 32,
     D2_UNAVAILABLE = -1, D2_INVALID = -2, D2_NO_MEDIA = -3, D2_STALE = -4,
     D2_READ_ONLY = -5, D2_IO_ERROR = -6, D2_NO_SPACE = -7,

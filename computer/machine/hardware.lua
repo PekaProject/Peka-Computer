@@ -15,7 +15,8 @@ H.parts={
     d2_video={"video","D2 Graphics",2,true},
     d2_pcm={"audio","D2 PCM"}, d2_fm={"audio","D2 Sound FM"},
     d2_hd32={"hdd","HD 32 МиБ",65536}, d2_hdd={"hdd","HD 128 МиБ",262144},
-    d2_fdd={"bay","D2 FDD+",accepts="floppy"}
+    d2_fdd={"bay","D2 FDD+",accepts="floppy"},
+    d2_bay32={"bay","HD32",65536}, d2_bay128={"bay","HD128",262144}
 }
 H.media={
     d2_disk={kind="floppy",label="1 440 КиБ",sectors=2880},
@@ -97,6 +98,7 @@ function H.configure(parts,required,banks,outputs)
     return {models=models,ram=ram,banks=banks or fitted,speed=H.parts[parts[2]][3],audio=parts[6] or false,
         outputs=outputs or (video and video[3] or 1),raster=video and video[4] or false,
         lan=true,hdd=parts[7] and H.parts[parts[7]][3],fdd=H.floppy(parts[H.bay]),
+        secondary=parts[H.bay] and H.parts[parts[H.bay]][3],
         disk=parts.medium and H.media[parts.medium].sectors}
 end
 
@@ -122,6 +124,8 @@ function H.replace(pc,index,part,device)
         hw.models[5]=hw.hdd and "HD"..hw.hdd/2048
     elseif index==H.bay then
         hw.fdd,hw.disk=H.floppy(part),nil
+        hw.secondary=device and device.sectors
+        pc.bus:setHdd(device,true)
         pc.bus:setDrive(hw.fdd)
         hw.models[6]=part and H.parts[part][2]
     end

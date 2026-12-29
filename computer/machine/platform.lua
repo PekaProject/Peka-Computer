@@ -35,7 +35,7 @@ local function new(host)
         if devices.rtc then pc.rtc=devices.rtc end
         if devices.sound then pc.sound=devices.sound end
         if devices.clock then pc:startClock(devices.clock) end
-        pc.bus=Bus.new(pc,config,devices.hdd,devices.floppy,devices.usb)
+        pc.bus=Bus.new(pc,config,devices.hdd,devices.floppy,devices.usb,devices.secondary)
         pc.bus.manual=manual
         if not devices.direct then
             pc.bios={pool=pool,loader=vm.loader,settings=devices.settings or 0,save=devices.save}

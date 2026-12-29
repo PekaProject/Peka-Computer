@@ -11,38 +11,42 @@ typedef struct {
     int status;
 } drive;
 static drive slots[2];
+static unsigned secondary;
 static unsigned memory, speed, audio, video;
 
 static void inspect(drive *slot) {
     slot->status=slot->device.handle?d2_read_boot_record(&slot->device,&slot->record):MISSING;
 }
 
-static void scan(void) {
-    d2_device d;
+/* После замены дисковода тот же номер в таблице может занять второй HDD */
+static int scan(int initial) {
+    d2_device d, found[2]={{0}};
+    unsigned extra=0;
     for (unsigned i=0;d2_device_at(i,&d)==0;i++) {
+        if (d.kind>D2_DEV_FDD) break;
         if (d.kind==D2_DEV_CPU) speed=d.value;
         if (d.kind==D2_DEV_RAM) memory=d.value>>10;
         if (d.kind==D2_DEV_AUDIO) audio=d.caps;
         if (d.kind==D2_DEV_VIDEO) video=d.caps;
-        if (d.kind==D2_DEV_HDD || d.kind==D2_DEV_FDD)
-            slots[d.kind==D2_DEV_FDD].device=d;
+        if (d.kind==D2_DEV_HDD && (d.caps&D2_DISK_SECONDARY)) extra=d.value;
+        else if (d.kind==D2_DEV_HDD || d.kind==D2_DEV_FDD)
+            found[d.kind==D2_DEV_FDD]=d;
     }
-    inspect(&slots[HDD]);
-    inspect(&slots[FDD]);
-}
-
-/* При включённом питании меняться может только дискета */
-static int changed(void) {
-    drive *slot=&slots[FDD];
-    d2_device d;
-    if (!slot->device.handle || d2_device_at(slot->device.index,&d)!=0 ||
-        d.generation==slot->device.generation) return 0;
-    slot->device=d;
-    inspect(slot);
-    return 1;
+    int changed=secondary!=extra;
+    secondary=extra;
+    for (int i=0;i<2;i++) {
+        drive *slot=&slots[i];
+        if (!initial && found[i].handle==slot->device.handle &&
+            found[i].generation==slot->device.generation) continue;
+        slot->device=found[i];
+        inspect(slot);
+        changed=1;
+    }
+    return changed;
 }
 
 static int preferred(int settings) {
+    if (secondary) return HDD;
     int first=(settings&HDD_FIRST)?HDD:FDD;
     if (!slots[first].status) return first;
     if (!slots[1-first].status) return 1-first;
@@ -88,9 +92,10 @@ static void hardware(void) {
     if (slots[HDD].device.handle) {
         text(225,168,slots[HDD].device.value==65536?u"HD32, 32 МиБ":u"HD128, 128 МиБ",LIGHT);
     } else text(225,168,u"Не установлен",LIGHT);
-    text(24,186,u"Дисковод",GRAY);
+    text(24,186,secondary?u"Второй диск":u"Дисковод",GRAY);
     const d2_device *drive=&slots[FDD].device;
-    if (!drive->handle) text(225,186,u"Не установлен",LIGHT);
+    if (secondary) text(225,186,secondary==65536?u"HD32, 32 МиБ":u"HD128, 128 МиБ",LIGHT);
+    else if (!drive->handle) text(225,186,u"Не установлен",LIGHT);
     else if (!drive->value) text(225,186,u"D2 FDD+, нет дискеты",LIGHT);
     else {
         text(225,186,u"D2 FDD+,",LIGHT);
@@ -111,6 +116,7 @@ static void post(int selected,int state) {
     text(24,240,title,WHITE|BOLD);
     for (int i=0;i<2;i++) {
         const drive *s=&slots[i];
+        if (i==FDD && secondary) continue;
         int y=268+i*21,color=LIGHT;
         if (!empty && selected==i) {
             color=BLACK;
@@ -123,7 +129,7 @@ static void post(int selected,int state) {
         text(384,y,s->status?reason(s->status):u"D2IR",color);
     }
     if (state!=LOADING) {
-        text(24,356,empty?u"Enter  Повторить":u"Enter  Запуск       ↑↓  Выбор",GRAY);
+        text(24,356,empty?u"Enter  Повторить":secondary?u"Enter  Запуск":u"Enter  Запуск       ↑↓  Выбор",GRAY);
         text(504,356,u"F2  Настройка",GRAY);
     }
     present();
@@ -172,7 +178,7 @@ static unsigned click(int *focus,int logo) {
         return 0;
     }
     if (*focus<0) {
-        if (x>=24 && x<608 && y>=266 && y<306)
+        if (x>=24 && x<608 && y>=266 && y<(secondary?286:306))
             return D2_KEY_ENTER|(y<286?D2_KEY_1:D2_KEY_2);
         if (y>=348 && y<380) {
             if (x>=496 && x<616) return D2_KEY_F2;
@@ -226,7 +232,7 @@ static void splash(void) {
 }
 
 int main(void) {
-    scan();
+    scan(1);
     int settings=d2_sys(D2_BIOS_SETTINGS,-1);
     if (settings<0) settings=0;
     int selected=preferred(settings), focus=-1, draft=settings;
@@ -234,15 +240,20 @@ int main(void) {
     unsigned previous=0;
     d2_input_mode(D2_INPUT_POINTER);
     splash();
-    unsigned begin=d2_millis();
+    unsigned begin=d2_millis(), checked=begin;
     for (;;) {
         unsigned keys=d2_keyboard(), pressed=keys&~previous;
         previous=keys;
         pressed|=click(&focus,logo);
-        if (changed()) {
-            logo=0;
-            state=MANUAL;
-            if (focus<0) redraw=1;
+        unsigned now=d2_millis();
+        if (pressed || now-checked>=150) {
+            checked=now;
+            if (scan(0)) {
+                selected=preferred(settings);
+                logo=0;
+                state=MANUAL;
+                if (focus<0) redraw=1;
+            }
         }
         if (logo) {
             unsigned mask=D2_KEY_F2|D2_KEY_F10|D2_KEY_ENTER|D2_KEY_SPACE|
@@ -282,7 +293,7 @@ int main(void) {
             setup(draft,focus,0);
         } else {
             if (pressed&(D2_KEY_1|D2_KEY_2|D2_KEY_UP|D2_KEY_DOWN|D2_KEY_SPACE)) {
-                if (pressed&D2_KEY_1) selected=HDD;
+                if (secondary || (pressed&D2_KEY_1)) selected=HDD;
                 else if (pressed&D2_KEY_2) selected=FDD;
                 else if (pressed&(D2_KEY_UP|D2_KEY_DOWN)) selected=1-selected;
                 state=MANUAL;

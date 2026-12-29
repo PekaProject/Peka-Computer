@@ -406,7 +406,8 @@ local function activeHardware(r,pc)
     local hw,bus=pc.hardware,pc.bus
     if banks==hw.banks and outputs==hw.outputs then return hw,bus end
     hw=assert(Hardware.configure(pc.box.parts,nil,banks,outputs))
-    return hw,Bus.new(pc,hw,bus.hdd and bus.hdd.disk,bus.drive and bus.drive.disk,bus.usb and {count=#bus.usb})
+    return hw,Bus.new(pc,hw,bus.hdd and bus.hdd.disk,bus.drive and bus.drive.disk,
+        bus.usb and {count=#bus.usb},bus.secondary and bus.secondary.disk)
 end
 
 -- В процессе чтения новый ПК ещё принадлежит BIOS. Дескрипторы, данные и
