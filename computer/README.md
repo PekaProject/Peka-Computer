@@ -1,30 +1,8 @@
 # Peka Computer
 
-В архиве есть загрузочный диск с небольшим ядром и одной программой. Распакуйте архив и запустите пример в LuaJIT 2.1 с FFI.
+Для встраивания в свой хост возьмите архив из каталога dist после выполнения команды task package. Внутри лежат прошивка, ядро с примером приложения, VM и устройства M1. Чтобы запустить этот диск в консоли, передайте build/kernel.img программе [Standalone](https://github.com/PekaProject/Standalone).
 
-```sh
-luajit platforms/standalone/console.lua build/kernel.img
-```
-
-Ядро запускает дочерний процесс. Тот запрашивает доступ к последовательному порту и после разрешения пишет в него букву `K`. Строка `D2B1   +   IPC   +   SERIAL     OK` на экране означает, что обмен состоялся. Обе программы лежат в `examples/kernel/`.
-
-## Свой диск
-
-Вместо `build/kernel.img` передайте путь к загрузочному образу. Например, для диска из архива PekOS можно сразу выполнить две команды.
-
-```sh
-luajit platforms/standalone/console.lua hdd.img --shift "ver" "dir"
-```
-
-`--shift` пропускает автозапуск рабочего стола PekOS. Уберите `"ver" "dir"` для ручного ввода. Пока консоль ждёт ввода, виртуальное время стоит. Записи на диск остаются в памяти до выхода. Для графики, звука, захвата мыши и внешней сети нужен свой адаптер.
-
-Отдельный файл D2IR можно запустить в обход BIOS командой `luajit platforms/standalone/run.lua program.d2`.
-
-На Mac с Apple Silicon `run.lua` отводит под машинный код LuaJIT одну область в 2 МиБ. Свои параметры можно передать через `luajit -O...`. Загрузка с диска через `console.lua` и подключение Peka Computer как библиотеки сохраняют настройки хоста.
-
-## Встроить в другой движок
-
-Включите пути `core/?.lua` и `computer/?.lua` в `package.path`. В `platforms/standalone/peka.lua` есть рабочий пример. Создайте окружение один раз через `require("machine.platform").new(host)`. Передайте адаптер `memory` и строку `version` из `computer/VERSION`. Для запуска с BIOS нужна функция `firmware()`, которая возвращает содержимое `build/programs/bios.d2`.
+Включите пути `core/?.lua` и `computer/?.lua` в `package.path`. В `computer/host/peka.lua` есть рабочий пример. Создайте окружение один раз через `require("machine.platform").new(host)`. Передайте адаптер `memory` и строку `version` из `computer/VERSION`. Для запуска с BIOS нужна функция `firmware()`, которая возвращает содержимое `build/programs/bios.d2`.
 
 Функция `font()` для чтения `computer/fonts/unifont.bitmap` и адаптер `crypto` необязательны. Гость проверяет их наличие через `d2_machine_caps()`. Порт 43 выдаёт версию компьютера и без них.
 
@@ -32,6 +10,6 @@ luajit platforms/standalone/console.lua hdd.img --shift "ver" "dir"
 
 Для двух портов USB задайте `devices.usb={}` до запуска. Подключить устройство можно и позже через `pc.bus:plug(1,spec)`, извлечь через `pc.bus:plug(1,nil)`. В `spec` укажите `protocol`, `version` и функцию `open(emit,active)`. Она возвращает объект с методом `request(op,data,capacity)` и необязательным `close()`. Вызов `emit(bytes)` ставит событие в очередь, `active()` проверяет, открыт ли ещё этот сеанс. Ядро работает с сообщениями до 4096 байт через порт 44 и `computer/sdk/include/d2_usb.h`.
 
-`pc:run(бюджет)` возвращает состояние, стоимость и данные события. При `sleep` третий результат задаёт паузу в секундах. На `frame` хост может показать текущий видеовыход. Для клавиатуры используйте `pc:keyboard(маска, группа)`. Номера четырёх групп начинаются с нуля, порядок битов задан константами `D2_SCAN_*` в `computer/sdk/d2.h`. Текст передавайте отдельно через `pc:input(строка)`. Пример обработки событий находится в `platforms/standalone/console.lua`.
+`pc:run(бюджет)` возвращает состояние, стоимость и данные события. При `sleep` третий результат задаёт паузу в секундах. На `frame` хост может показать текущий видеовыход. Для клавиатуры используйте `pc:keyboard(маска, группа)`. Номера четырёх групп начинаются с нуля, порядок битов задан константами `D2_SCAN_*` в `computer/sdk/d2.h`. Текст передавайте отдельно через `pc:input(строка)`. Пример обработки событий находится в [Standalone](https://github.com/PekaProject/Standalone/blob/main/platforms/standalone/console.lua).
 
 Для сборки собственного ядра через независимый D2 SDK добавьте к d2cc `-nostdlib -I computer/sdk -I computer/sdk/include`. Протокол загрузки задаёт `computer/sdk/include/d2_boot.h`. Файлы лицензий шрифта и таблиц ширины символов находятся в `computer/licenses/`.

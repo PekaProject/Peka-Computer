@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 from statistics import median
 
-from project import BUILD, DEMO, ROOT, tests
+from checks import BUILD, DEMO, ROOT, tests
 
 
 def p95(values):
@@ -73,20 +73,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--rounds", type=int, default=5)
     parser.add_argument("--samples", type=int, default=60)
-    parser.add_argument("--game", type=Path, default=Path(os.getenv("VOXELCORE_ROOT", ROOT / ".local/game")))
     parser.add_argument("--firmware", type=Path, default=DEMO)
     parser.add_argument("--compare", type=Path, help="Базовый образ для парного сравнения")
     parser.add_argument("--output", type=Path, help="Путь к отчёту JSON")
-    parser.add_argument("--standalone", action="store_true")
     parser.add_argument("--stock-jit", action="store_true", help="Оставить исходные параметры LuaJIT")
     parser.add_argument("--trace-jit", action="store_true", help="Считать сбросы трасс в отдельном LuaJIT")
     parser.add_argument("--timeout", type=int, default=90)
     args = parser.parse_args()
     if not (1 <= args.rounds <= 50 and 10 <= args.samples <= 1000 and args.timeout > 0):
         parser.error("Нужно 1-50 запусков, 10-1000 кадров и положительное время ожидания")
-    if (args.stock_jit or args.trace_jit) and not args.standalone:
-        parser.error("--stock-jit и --trace-jit доступны только с --standalone")
-    args.action = "test" if args.standalone else "headless"
+    args.action = "test"
     args.suites = "bench"
     args.settings = {"D2_SAMPLES": str(args.samples), "D2_LARGE_JIT": "no" if args.stock_jit else "",
                      "D2_TRACE_JIT": "yes" if args.trace_jit else "no"}

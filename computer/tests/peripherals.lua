@@ -151,18 +151,20 @@ return function(lab)
     local rtc=request(31,0)
     rtc.rtc=function() return 0xfedcba98 end
     assert(value(rtc)==bit.tobit(0xfedcba98))
-    local held={["key:w"]=true,["key:up"]=true,["key:right-ctrl"]=true,["key:left-shift"]=true,["key:f2"]=true}
-    keys:releaseKeys()
-    lab.readKeys(function(name) return held[name] end,nil,keys)
-    local first,second=readKey(4),readKey(5)
-    assert(first==1+256+2^26 and second==1+128,("Физические клавиши   %08x %08x"):format(first,second))
-    assert(readKey(-1)==1 and readKey(-1)==9 and readKey(-1)==27)
-    assert(readKey(-1)==32 and readKey(-1)==39 and readKey(-1)==0)
-    held["key:w"]=false
-    lab.readKeys(function(name) return held[name] end,"key:right-ctrl",keys)
-    assert(readKey(-1)==288 and readKey(-1)==295 and readKey(5)==0 and readKey(4)==1+256+2^26)
-    assert(readKey(1)==129 and readKey(1)==0 and readKey(8)==-2)
-    assert(lab.readKeys(function(name) return name=="key:escape" end)==1024)
+    if lab.readKeys then
+        local held={["key:w"]=true,["key:up"]=true,["key:right-ctrl"]=true,["key:left-shift"]=true,["key:f2"]=true}
+        keys:releaseKeys()
+        lab.readKeys(function(name) return held[name] end,nil,keys)
+        local first,second=readKey(4),readKey(5)
+        assert(first==1+256+2^26 and second==1+128,("Физические клавиши   %08x %08x"):format(first,second))
+        assert(readKey(-1)==1 and readKey(-1)==9 and readKey(-1)==27)
+        assert(readKey(-1)==32 and readKey(-1)==39 and readKey(-1)==0)
+        held["key:w"]=false
+        lab.readKeys(function(name) return held[name] end,"key:right-ctrl",keys)
+        assert(readKey(-1)==288 and readKey(-1)==295 and readKey(5)==0 and readKey(4)==1+256+2^26)
+        assert(readKey(1)==129 and readKey(1)==0 and readKey(8)==-2)
+        assert(lab.readKeys(function(name) return name=="key:escape" end)==1024)
+    end
 
     local pointer=lab.pointer
     assert(value(request(28,-1))==0 and value(request(28,6))==-2 and value(request(29,0))==-1)

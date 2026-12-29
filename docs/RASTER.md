@@ -6,11 +6,11 @@
 
 ## Пример на C
 
-[Куб с текстурой](../examples/cube.c) рисует 12 треугольников за вызов. Для примера нужны только [d2cc](D2CC.md) и LuaJIT.
+[Куб с текстурой](../computer/examples/cube.c) рисует 12 треугольников за вызов. Для примера нужны только [d2cc](https://github.com/PekaProject/D2/blob/main/docs/D2CC.md) и LuaJIT.
 
 ```sh
-task d2:compile -- examples/cube.c -o build/cube.d2 --ram 524288
-task d2:run -- build/cube.d2
+task cc -- computer/examples/cube.c -o build/cube.d2 --ram 524288
+task run -- build/cube.d2
 ```
 
 В программе подключите [d2_raster.h](../computer/sdk/include/d2_raster.h). Сначала проверьте нужный бит `d2_raster_caps()`. Обнуляйте неиспользуемые поля. Для вывода в 320×200 достаточно задать палитру через `d2_palette`, нарисовать сцену и вызвать `d2_present8`. Очистка цветового буфера и глубины остаётся за программой.
@@ -60,7 +60,7 @@ return d2_present8(color);
 
 ### Полупрозрачные текстуры
 
-Проверьте флаг `D2_R_BLEND` (256) и вызовите `d2_raster_blend(&cmd,&blend)` для `TRIANGLES`, `AFFINE` или `SCALE`. SDK передаёт копию команды с флагом в `op` и адресом `d2_blend` в `adjust_u`. [Пример alpha.c](../examples/dev/alpha.c) можно запустить в Peka Dev клавишей F5.
+Проверьте флаг `D2_R_BLEND` (256) и вызовите `d2_raster_blend(&cmd,&blend)` для `TRIANGLES`, `AFFINE` или `SCALE`. SDK передаёт копию команды с флагом в `op` и адресом `d2_blend` в `adjust_u`. [Пример alpha.c](https://github.com/PekaProject/PekOS/blob/main/system/examples/dev/alpha.c) можно запустить в Peka Dev клавишей F5.
 
 Четыре слова структуры `d2_blend` идут в таком порядке.
 
@@ -108,7 +108,7 @@ return d2_present8(color);
 
 Долгий запрос делится на части. Вызвавшая программа получает ответ после завершения всей операции. Пока карта занята, другие ПК могут работать. Бюджет расходуется и на проверки, и на рисование. Предварительной обработки файлов при запуске мира нет. При [гибернации](ARCHITECTURE.md#гибернация-d2h4) завершается единственный начатый пакет, неоплаченная стоимость сохраняется.
 
-`task d2:test -- --suites raster` проверяет команды, частичные кванты, работу двух ПК и снимок. Для проверки Bytearray выполните `task voxelcore:test -- --suites raster`.
+`task test -- --suites raster` проверяет команды, частичные кванты, работу двух ПК и снимок. Для проверки Bytearray выполните `task --dir ../VoxelCore test -- --suites raster`.
 
 ## Поверхности I4
 

@@ -94,7 +94,7 @@ return function(lab)
     for _,n in ipairs({2880,32768,65536,0}) do
         if n~=2880 then
             integrated.bus:replace(n>0 and disk("",n) or nil)
-            now=now+.1
+            now=now+.16 -- BIOS опрашивает накопители раз в 150 мс
             menu(integrated)
         end
         local row=integrated.frame:sub(186*640*4+1,202*640*4)

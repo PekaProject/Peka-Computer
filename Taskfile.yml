@@ -1,0 +1,52 @@
+version: '3'
+vars:
+  PYTHON: '{{if eq OS "windows"}}python{{else}}python3{{end}}'
+env:
+  PYTHONIOENCODING: utf-8
+  PYTHONDONTWRITEBYTECODE: '1'
+tasks:
+  default:
+    cmds: [task --list]
+  deps:
+    desc: Подключить исходники из peka.lock
+    cmds: ['{{.PYTHON}} -B tools/peka.py']
+  build:
+    desc: Собрать BIOS и дискету диагностики
+    cmds:
+      - '{{.PYTHON}} -B tools/peka.py computer/tools/firmware.py'
+  kernel:
+    desc: Собрать минимальное ядро и приложение
+    cmds:
+      - '{{.PYTHON}} -B tools/peka.py computer/tools/firmware.py --kernel'
+  disk:
+    desc: Упаковать D2IR в загрузочный образ
+    cmds:
+      - '{{.PYTHON}} -B tools/peka.py computer/tools/disk.py {{.CLI_ARGS}}'
+  package:
+    desc: Собрать комплект Peka Computer
+    cmds:
+      - '{{.PYTHON}} -B tools/peka.py computer/tools/package_computer.py'
+  test:
+    desc: Проверить компоненты и прошивку
+    cmds:
+      - '{{.PYTHON}} -B tools/peka.py computer/tools/checks.py {{.CLI_ARGS}}'
+  test:bios:
+    desc: Загрузить BIOS и проверить процессы
+    cmds:
+      - '{{.PYTHON}} -B tools/peka.py computer/tools/checks.py --suites bios,processes'
+  test:kernel:
+    desc: Проверить загрузку собственного ядра
+    cmds:
+      - '{{.PYTHON}} -B tools/peka.py computer/tools/checks.py --suites kernel'
+  bench:
+    desc: Измерить исполнение гостевой программы
+    cmds:
+      - '{{.PYTHON}} -B tools/peka.py computer/tools/benchmark.py {{.CLI_ARGS}}'
+  cc:
+    desc: Собрать программу с заголовками платы M1
+    cmds: ['{{.PYTHON}} -B tools/peka.py core/tools/toolchain.py d2-cc -I computer/sdk -I computer/sdk/include {{.CLI_ARGS}}']
+  run:
+    desc: Выполнить один образ D2IR на M1
+    cmds:
+      - task: deps
+      - luajit computer/host/run.lua {{.CLI_ARGS}}

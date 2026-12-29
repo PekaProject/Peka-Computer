@@ -59,20 +59,20 @@ def build():
     compile_guest(FIRMWARE / "bios.c", BIOS, FIRMWARE.glob("*.h"))
     diagnostics = BUILD / "diagnostics.d2"
     compile_guest(
-        ROOT / "examples/diagnostics.c",
+        ROOT / "computer/examples/diagnostics.c",
         diagnostics,
-        [ROOT / "examples/panel.h", ROOT / "examples/boot.h"],
+        [ROOT / "computer/examples/panel.h", ROOT / "computer/examples/boot.h"],
     )
-    if changed(SERVICE, [diagnostics, ROOT / "tools/disk.py"]):
+    if changed(SERVICE, [diagnostics, ROOT / "computer/tools/disk.py"]):
         SERVICE.write_bytes(pack(diagnostics, "floppy"))
 
 
 def kernel():
     main, child = BUILD / "minimal.d2", BUILD / "child.d2"
-    folder = ROOT / "examples/kernel"
+    folder = ROOT / "computer/examples/kernel"
     compile_guest(folder / "main.c", main, [folder / "font.h"], ram=262144)
     compile_guest(folder / "child.c", child, ram=131072)
-    if changed(KERNEL, [main, child, ROOT / "tools/disk.py"]):
+    if changed(KERNEL, [main, child, ROOT / "computer/tools/disk.py"]):
         KERNEL.write_bytes(pack(main, "data") + pack(child, "data"))
 
 
