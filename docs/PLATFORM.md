@@ -2,7 +2,7 @@
 
 English · [Русский](ru/PLATFORM.md)
 
-A program that only needs a few ports can run on [D2 alone](https://github.com/PekaProject/D2/blob/main/examples/d2/host.lua). For an M1 with firmware, disks and a display, use the [Computer host](../computer/host/peka.lua).
+A program that only needs a few ports can run on [D2 alone](https://github.com/PekaProject/D2/blob/main/examples/d2/host.lua). For an M1 with firmware, disks and a display, use the [Peka Computer host](../computer/host/peka.lua).
 
 ## Booting a disk
 

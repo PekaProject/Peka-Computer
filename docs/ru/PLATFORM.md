@@ -6,7 +6,7 @@
 
 ## Свой диск
 
-В корне Computer выполните `task test:kernel`. Команда соберёт BIOS и образ `build/kernel.img`. Из той же папки запустите этот пример в LuaJIT 2.1.
+В корне репозитория выполните `task test:kernel`. Команда соберёт BIOS и образ `build/kernel.img`. Из той же папки запустите этот пример в LuaJIT 2.1.
 
 ```lua
 local platform = dofile("computer/host/peka.lua")
