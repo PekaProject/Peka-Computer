@@ -1,13 +1,6 @@
 -- Две независимые программы на необработанном диске, без PekOS
 return function(lab)
-    local disk
-    if lab.game and os.getenv("D2_OS")=="yes" then
-        local disks=require("peka:disk_api")
-        local path=assert(disks.image("peka:"..disks.boot))
-        disk=Bytearray_as_string(file.read_bytes(path))
-    else
-        disk=lab.read("kernel.img")
-    end
+    local disk=lab.read("kernel.img")
     local pool=lab.pool.new(lab.vm.prepare(lab.program("bios.d2")))
     local screen=lab.screen
     local now=0
@@ -23,7 +16,7 @@ return function(lab)
     end
     local function boot(data)
         local pc=pool:acquire("sdk")
-        pc.font=require(lab.game and "peka:machine/font" or "machine.font").new()
+        pc.font=lab.machine("font").new()
         pc.proof=nil
         now=0
         pc.hardware=assert(lab.hardware.configure(lab.hardware.factory))

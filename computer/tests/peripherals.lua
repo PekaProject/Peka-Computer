@@ -23,7 +23,7 @@ return function(lab)
     local function minimal(port,arg)
         local pc=request(port,arg,36)
         pc.proof=nil
-        pc.font=require(lab.game and "peka:machine/font" or "machine.font").new()
+        pc.font=lab.machine("font").new()
         return value(pc)
     end
     assert(minimal(43,-1)==version and minimal(43,-2)==0)

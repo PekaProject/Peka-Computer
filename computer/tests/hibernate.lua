@@ -78,7 +78,7 @@ return function(lab)
     pc.played=0.1
     pc.sound:update()
     pc.played=0.125
-    local lan=require(lab.game and "peka:machine/lan" or "machine.lan").new()
+    local lan=lab.machine("lan").new()
     local card=lan:attach(pc,"case",42)
     local port=card:bind(1,"udp",5050)
     assert(port>0 and card.sockets[port]:poll(1,true)==0)

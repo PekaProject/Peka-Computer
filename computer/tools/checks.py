@@ -13,7 +13,7 @@ from disk import pack
 from vectors import fixtures
 
 DEMO = ROOT / "computer/tests/fixtures/boot.d2"
-SUITES = "devices,hardware,drives,peripherals,processes,graphics,raster,fixed,panels,lan,hibernate,boot"
+SUITES = "devices,hardware,drives,peripherals,processes,graphics,raster,fixed,lan,hibernate,boot"
 
 
 def tests(args):

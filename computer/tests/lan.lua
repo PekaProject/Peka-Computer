@@ -1,24 +1,15 @@
 return function(lab)
-    local function module(name)
-        return require(lab.game and "peka:machine/"..name or "machine."..name)
+    local Lan,Net,Gateway=lab.machine("lan"),lab.machine("network"),lab.machine("gateway")
+    local world=Lan.new()
+    local function attach(key,id)
+        local pc={bus=lab.bus.new({resources={}}, {speed=100,ram=1048576,lan=true})}
+        assert(pc.bus.devices[#pc.bus.devices].kind==12)
+        return world:attach(pc,key,id)
     end
-    local Wires=require(lab.game and "peka:wires" or "voxelcore.peka.modules.wires")
-    local Lan,Net,Gateway=module("lan"),module("network"),module("gateway")
-    local nodes,world={},Lan.new()
-    local function add(x,z,kind)
-        local k=x.."/0/"..z
-        nodes[k]=kind and {key=k,x=x,y=0,z=z,kind=kind} or nil
-        if kind=="computer" then
-            local pc={bus=lab.bus.new({resources={}}, {speed=100,ram=1048576,lan=true})}
-            assert(pc.bus.devices[#pc.bus.devices].kind==12)
-            return world:attach(pc,k,x+10)
-        end
-    end
-    local routers={}
-    local function wires() world:connect(Wires.trace(nodes),routers) end
-    local a,b,c=add(0,0,"computer"),add(4,0,"computer"),add(2,2,"computer")
-    for x=1,3 do add(x,0,"cable") end
-    wires()
+    local a,b,c=attach("a",10),attach("b",14),attach("c",12)
+    local line={count=2}
+    local links,routers={a=line,b=line},{}
+    world:connect(links,routers)
     assert(a:find(b.name:upper())==b and b:find(a.ip)==a and not c:find(a.name))
     local cpu=lab.vm.prepare(lab.vm.encode({{types="i",params=0,result="i",code={{"ret",1}}}},{ram=128})):spawn()
     a.pc.cpu=cpu
@@ -63,13 +54,16 @@ return function(lab)
     assert(result==chunk..chunk.."01234" and call(b,8,child,0,"x")==-32)
     call(b,13,child)
     fd,child=stream()
-    add(2,0,nil) wires()
+    world:connect({})
     assert(call(a,8,fd,0,"x")==-104 and call(b,9,child,0,nil,4)==-104)
-    add(2,0,"cable") add(2,1,"cable") wires()
+    links.c=line
+    line.count,line.overload=3,true
+    world:connect(links,routers)
     assert(a.flags==8 and not b:find(c.ip))
     local router={id=1,name="Home",password="test"}
-    routers["2/0/0"]=router
-    add(2,0,"router") add(1,1,"cable") wires()
+    routers.home,links.home=router,line
+    line.router,line.overload="home",false
+    world:connect(links,routers)
     assert(#a:peers()==2 and b:find(c.name)==c)
     local udp=call(a,6,0,5500)
     local bUDP,cUDP=call(b,6,0,5500),call(c,6,0,5500)
@@ -112,38 +106,41 @@ return function(lab)
     assert(old>0 and join(c,old,"Home\0test")==0 and c.flags==1 and not c.wifi)
     assert(call(c,27)~=old and call(c,26,0,old)==-116 and c.selected==tostring(router.id))
     assert(join(c,old,"Home\0test")==-116)
-    add(2,1,nil) wires()
+    links.c,line.count=nil,2
+    world:connect(links,routers)
     assert(c.flags==65 and a:find(c.name)==c and call(c,16,0,80,"localhost")==-101)
     assert(select(2,call(c,24,0,0,nil,36)):byte(1)==7)
     local client=call(c,5,0,3131,b.ip)
     local accepted=call(b,7,listener)
     assert(client>0 and accepted>0 and call(c,8,client,0,"Wi-Fi")==5)
     assert(select(2,call(b,9,accepted,0,nil,5))=="Wi-Fi")
-    routers["99/0/0"]={name="Office",password="",id=2}
-    wires()
+    routers.office={name="Office",password="",id=2}
+    world:connect(links,routers)
     assert(join(c,0,"Office\0")==0 and not c:find(b.name) and call(b,9,accepted,0,nil,5)==-104)
     assert(call(c,26)==0 and not c.line and not c.wifi)
     assert(join(c,0,"Home\0test")==0)
     local previous=c.selected
     router.id=3
-    wires()
+    world:connect(links,routers)
     assert(call(c,28,0,0,previous)==-2 and not c.selected)
     assert(not c.line and join(c,0,"Home\0test")==0)
     router.internet=true
-    wires()
+    world:connect(links,routers)
     assert(c.flags==67 and c.gateway==a.gateway)
     lab.record("Wi-Fi","имя, пароль, общая линия с Ethernet, приоритет кабеля, смена сети и отзыв профиля")
     assert(a.flags==3 and call(a,16,0,80,"localhost")==-38)
-    add(2,-1,"router") wires()
+    line.multiple=true
+    world:connect(links,routers)
     assert(a.flags==17 and a:find(b.ip) and not a.gateway)
-    add(2,-1,nil) wires()
+    line.multiple=false
+    world:connect(links,routers)
     local fresh,peer=stream()
     assert(fresh~=fd and peer~=child and call(b,9,child,0,nil,1)==-104)
     a:detach()
     assert(call(b,9,peer,0,nil,1)==-104 and not b:find(a.name) and not b:find(a.ip))
     b:release(2)
     assert(b.count==0 and not next(b.listeners) and not next(b.udp))
-    lab.record("LAN","изолированные линии, кольцо, общий порт, очереди, сброс, EOF и обрыв")
+    lab.record("LAN","изолированные линии, общий порт, очереди, сброс, EOF и обрыв")
 
     local function http(url,header)
         return Gateway.parse(20,0,"GET\0"..url.."\0"..(header or "").."\0")

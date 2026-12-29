@@ -9,6 +9,7 @@ local function main()
     end
     print("D2_ENV","Standalone",jit.version,jit.arch,profile)
     local lab=require("computer.host.peka")
+    function lab.machine(name) return require("machine."..name) end
     lab.screen=require("machine.console")
     lab.hardware=require("machine.hardware")
     lab.bus=require("machine.bus")
