@@ -106,22 +106,36 @@ return function(lab)
     dbg:profile("exact")
     dbg:record(true)
     cpu:write(0,put(32)..put(2)..put(2)..put(1)..put(1024)..put(32800)..put(50)..put(0))
-    local function expect(event)
+    local function expect(event,slot)
         for i=1,10 do
             local state,used,v,id=dbg:run(32)
-            if state~="budget" then assert(state==event and id==1) return v end
+            if state~="budget" then assert(state==event and id==(slot or 1)) return v end
         end
         error("No "..event)
     end
     expect("break")
     assert(dbg:location().pc==2 and dbg:inspect().stack[1].regs[2]==42)
-    assert(expect("watch").after=="*" and expect("fault")=="trap")
+    local change=expect("watch")
+    assert(change.after=="*" and change.writer.pc==2 and expect("fault")=="trap")
     assert(pc.cpu==cpu and dbg:inspect(1).value=="trap" and #dbg:ps()==2)
-    assert(dbg:report().steps==5 and dbg:devices().recent[1].port==32)
+    assert(dbg:report().steps==5 and dbg:devices().recent[1].name=="task")
     assert(request(4,1)==0 and spawn(1,failed)==0 and run(1)==2)
     assert(not dbg.points[dbg:cpu(1)] and request(4,1)==0)
     dbg:close()
     assert(not rawget(pc,"service"))
+    -- Neither a split fill nor a resource read may run past its successor.
+    local copy=image({{"iconst",2,128},{"iconst",3,256},{"fill",2,1,3},
+        {"sys",2,7,1},{"ret",2}},512,put(0)..put(0)..put(128)..put(256))
+    local bare=lab.computer.new(vm.prepare(copy))
+    bare:attach(0,("a"):rep(256))
+    dbg=require("machine.monitor").new(bare,pc.clock)
+    dbg:breakpoint(0,"1:4")
+    dbg:breakpoint(0,"1:5")
+    expect("break",0)
+    assert(dbg:location().pc==4 and bare.cpu.progress==0)
+    expect("break",0)
+    assert(dbg:location().pc==5 and bare.cpu:read(383,1)=="a")
+    dbg:close()
     for _,sample in ipairs({
         {{{"trap",9}},-207},
         {{{"load32",1,1,13},{"ret",1}},-201},

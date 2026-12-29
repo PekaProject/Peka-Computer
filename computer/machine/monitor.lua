@@ -5,6 +5,15 @@ local tasks=require("machine.tasks")
 local Monitor={}
 Monitor.__index=Monitor
 
+local ports={
+    "serial","present","buttons","clock_ms","keyboard","resource_size","resource_read",
+    "palette","present8","sleep_ms","sound_load","sound_play","sound_active","sound_stop",
+    "sound_update","sound_pan","track_play","track_volume","track_control","audio_caps","fm_play",
+    "device_enum","device_request","boot","boot_device","present_frame","bios_settings","input_mode",
+    "mouse","text","rtc","task","call","graphics","pcm_stream","raster","net","font","machine_power",
+    "capture","crypto","shared","machine_info","usb","fixed"
+}
+
 local function weak()
     return setmetatable({},{__mode="k"})
 end
@@ -24,7 +33,7 @@ end
 
 function Monitor.new(pc,clock,symbols)
     return setmetatable({pc=pc,clock=clock,symbols=symbols or function() end,
-        points=weak(),cost=0,steps=0,service=pc.service},Monitor)
+        points=weak(),cost=0,steps=0,service=pc.service,io=0},Monitor)
 end
 
 function Monitor:cpu(pid)
@@ -114,18 +123,19 @@ end
 
 local function record(self,pc,stop,remaining)
     local cpu,stats=pc.cpu,self.stats
-    local port,arg,pid=cpu.value,cpu.argument,active(pc)
+    local port,arg=cpu.value,cpu.argument
+    local pid=self.trace and active(pc)
     local before=stats and self.clock()
     local state,extra,delay=self.service(pc,stop,remaining)
     if stats then
         local ms=(self.clock()-before)*1000
-        local row=stats.ports[port] or {port=port,calls=0,ms=0}
+        local row=stats.ports[port] or {port=port,name=ports[port],calls=0,ms=0}
         row.calls,row.ms=row.calls+1,row.ms+ms
         stats.ports[port],stats.service=row,stats.service+ms
     end
     if self.trace then
         self.cursor=self.cursor%64+1
-        self.trace[self.cursor]={pid=pid,port=port,argument=arg,event=state,steps=cpu.steps}
+        self.trace[self.cursor]={pid=pid,port=port,name=ports[port],argument=arg,event=state,steps=cpu.steps}
     end
     return state,extra,delay
 end
@@ -169,7 +179,7 @@ function Monitor:devices()
                 caps=d.caps,value=d.value,handle=d.handle}
         end
     end
-    return {cost=self.cost,steps=self.steps,ioCost=pc.ioCost,bytesRead=pc.bytesRead,waiting=waiting,
+    return {cost=self.cost,steps=self.steps,ioCost=self.io,bytesRead=pc.bytesRead,waiting=waiting,
         frames=pc.frames,video=video,bus=bus,clock=pc:seconds(),wake=pc.wakeAt,
         inputMode=pc.inputMode,keys=pc.keyboardState.count,network=pc.nic~=nil,audio=pc.sound~=nil,
         ram=pc.hardware and pc.hardware.ram,allocated=pc.system and pc.system.bytes or pc.cpu.size,recent=history}
@@ -180,7 +190,7 @@ function Monitor:profile(mode)
     else
         assert(mode=="sample" or mode=="exact","Expected sample, exact or off")
         self.stats={mode=mode,ports={},profiles={},byCpu=weak(),work=0,service=0,ms=0,other=0,
-            frames=0,times={},start=0,steps=self.steps,cost=self.cost,io=self.pc.ioCost}
+            frames=0,times={},start=0,steps=self.steps,cost=self.cost,io=self.io}
     end
     hook(self)
 end
@@ -207,7 +217,7 @@ function Monitor:report(limit)
     for i,v in ipairs(s.times) do frames[i]=v end
     table.sort(frames)
     for _,v in pairs(s.ports) do ports[#ports+1]=v end
-    table.sort(ports,function(a,b) return a.ms>b.ms end)
+    table.sort(ports,function(a,b) return a.ms>b.ms or a.ms==b.ms and a.port<b.port end)
     for _,v in ipairs(s.profiles) do
         local report=v.profiler:report(v.map,limit)
         report.pid,report.name,report.role,report.sha256=v.pid,v.name,v.role,v.sha256
@@ -215,7 +225,7 @@ function Monitor:report(limit)
     end
     table.sort(rows,function(a,b) return a.steps>b.steps end)
     return {mode=s.mode,ms=s.ms,serviceMs=s.service,deviceMs=s.ms-s.work,steps=self.steps-s.steps,
-        cost=self.cost-s.cost,ioCost=self.pc.ioCost-s.io,unattributed=s.other,processes=rows,ports=ports,
+        cost=self.cost-s.cost,ioCost=self.io-s.io,unattributed=s.other,processes=rows,ports=ports,
         frames=s.frames,frameSamples=#frames,medianMs=frames[math.ceil(#frames/2)],p95Ms=frames[math.ceil(#frames*.95)]}
 end
 
@@ -233,21 +243,29 @@ function Monitor:run(grant,stop)
     local cpu=pc.cpu
     local points=self.points[cpu]
     local w,t=self.watched,self.target
-    if points and cpu.status=="budget" and cpu.progress==0 then
+    if points and (cpu.status=="budget" or cpu.status=="out") then
         local top=cpu.stack[cpu.depth]
         local row=points[top.fid]
-        if self.skip~=cpu and row and row[top.pc] then
+        if cpu.progress==0 and self.skip~=cpu and row and row[top.pc] then
             self.skip=cpu
             return "break",0,nil,active(pc)
         end
         grant=D.grant(cpu,grant,points)
+    elseif points and pc.pending and pc.pending.data then
+        -- Resource reads can resume the CPU in the same grant.
+        grant=math.min(grant,math.ceil((pc.pending.count-pc.pending.done)/64))
     end
-    if w and cpu==w.cpu then grant=1 end
+    local watchedFunc,watchedPC
+    if w and cpu==w.cpu then
+        grant=1
+        local frame=cpu.stack[cpu.depth]
+        watchedFunc,watchedPC=frame.fid,frame.pc
+    end
     if t and t.cpu==cpu then
         if cpu.steps<t.after then grant=math.min(grant,t.after-cpu.steps)
         else grant=D.grant(cpu,grant) end
     end
-    local before=cpu.steps
+    local before,io=cpu.steps,pc.ioCost
     local s,prof,start,service=self.stats
     if s then
         grant,prof=begin(self,cpu,grant)
@@ -257,6 +275,7 @@ function Monitor:run(grant,stop)
     local state,used,value=pc:run(grant,stop)
     local cost=cpu.steps-before
     self.cost,self.steps=self.cost+used,self.steps+cost
+    self.io=self.io+math.max(0,pc.ioCost-io)
     if s then
         endSlice(s,prof,cpu,cost,(self.clock()-start)*1000,service)
         if state=="frame" then
@@ -282,7 +301,12 @@ function Monitor:run(grant,stop)
             if bytes~=w.bytes then
                 local previous=w.bytes
                 w.bytes=bytes
-                return "watch",used,{address=w.address,before=previous,after=bytes},w.pid
+                local change={address=w.address,before=previous,after=bytes}
+                if watchedPC and cost>0 then
+                    local _,map=self.symbols(cpu.image)
+                    change.writer=D.location(cpu,map,watchedFunc,watchedPC)
+                end
+                return "watch",used,change,w.pid
             end
         end
     end
@@ -290,7 +314,7 @@ function Monitor:run(grant,stop)
         if lookup(pc,t.pid)~=t.cpu then self.target=nil return "exit",used,t.pid end
         if (cpu==t.cpu and cpu.steps>=t.after and cpu.depth<=t.depth) or t.cpu.status=="halt" then
             self.target=nil
-            return "step",used,t.pid,t.pid
+            return "step",used,nil,t.pid
         end
     end
     return state,used,value
