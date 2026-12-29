@@ -44,7 +44,7 @@ local function new(host)
     end
 
     function api.boot(parts,devices)
-        local image=vm.prepare(host.firmware(true))
+        local image=vm.prepare(host.firmware(true),devices.mode)
         local config=assert(Hardware.configure(parts,image.ram))
         local pool=api.pool.new(image,config.ram,1)
         local pc=assert(pool:acquire("main"))
