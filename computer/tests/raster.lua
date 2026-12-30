@@ -10,7 +10,7 @@ return function(lab)
     end
     local vm,H=lab.vm,lab.hibernate
     local image=vm.prepare(vm.encode({{types="ii",params=0,result="i",
-        code={{"sys",2,36,1},{"jmp",1}}}},{ram=131072}))
+        code={{"sys",2,36,1},{"jmp",1}}}},{ram=524288}))
     local function new(card)
         local pool=lab.pool.new(image)
         local pc=pool:acquire("3d")
@@ -43,8 +43,55 @@ return function(lab)
     pool:clear()
     pc,pool=new("d2_video")
     local cpu=pc.cpu
-    assert(command(-1)==1023 and pc.bus.devices[3].caps==511)
+    assert(command(-1)==32767 and pc.bus.devices[3].caps==511)
     assert(command(cpu.size-95)==-2 and command(-2)==-2 and command()==-2)
+    do
+        local dst,z,src,inv,pal,lut=4096,44096,84096,94096,114096,120000
+        local function setup(w,h)
+            cpu:write(0,pack(96,1,1024,w,h,dst,z,src,0,0,256,0)..("\0"):rep(48))
+            cpu:write(256,pack(inv,pal,lut))
+        end
+        setup(5,1)
+        local one,two=0x3f800000,0x40000000
+        cpu:write(dst,pack(1,2,3,4,5))
+        cpu:write(z,pack(two,one,one,two,two))
+        cpu:write(src,string.char(255,1,2,3,4))
+        cpu:write(inv,pack(32767+65536,2,65535))
+        cpu:write(pal+1020,pack(42))
+        cpu:write(pal+8,pack(77))
+        cpu:write(lut+4,pack(two,one))
+        cpu:write(lut+32767*4,pack(one))
+        local code,cost=command()
+        assert(code==0 and cost==5)
+        assert(cpu:read(dst,20)==pack(42,2,77,4,5) and cpu:read(z,20)==pack(one,one,one,two,two))
+        for _,bad in ipairs({{20,z},{20,1},{24,cpu.size-19},{28,z},{32,1},{40,dst},{44,1},
+            {256,cpu.size-9},{260,z-1023},{264,cpu.size-131071},{264,dst}}) do
+            setup(5,1)
+            cpu:write(dst,pack(123))
+            cpu:write(bad[1],pack(bad[2]))
+            assert(command()==-2 and cpu:read(dst,4)==pack(123))
+        end
+        setup(100,100)
+        cpu:write(inv+19998,string.char(1,0))
+        cpu:write(src+9999,string.char(255))
+        cpu:write(z+39996,pack(two))
+        code,cost=command()
+        assert(code==0 and cost==10000 and cpu:read(dst+39996,4)==pack(42))
+        setup(4,1)
+        cpu:write(8,pack(16384))
+        cpu:write(dst,pack(0xff0000ff):rep(4))
+        cpu:write(z,pack(two,two,two,one))
+        cpu:write(src,string.char(0,1,2,2))
+        cpu:write(pal,pack(0,0x80ff0000,0xff00ff00))
+        cpu:write(inv,pack(2+2*65536,2+65536))
+        assert(command()==0)
+        assert(cpu:read(dst,16)==pack(0xff0000ff,0xff80007f,0xff00ff00,0xff0000ff))
+        assert(cpu:read(z,16)==pack(two,one,one,one))
+        cpu:write(260,pack(z))
+        assert(command()==-2)
+        setup(320,210)
+        assert(command()==-2)
+    end
     do
         -- In I4, the low nibble is the left pixel.
         local dst,src,pal,tiles,attrs=8192,16384,25000,26000,32000
@@ -112,6 +159,232 @@ return function(lab)
         cpu:write(0,pack(96,1,op,4,4,color,depth,tex,tw or 2,th or 2,list,count)..("\0"):rep(48))
     end
     local bg=("."):rep(16)
+    do
+        local src,matrix,offsets=8192,1024,2048
+        local neg=0xbf800000
+        local function vertex(x,y,z) return pack(x,y,z or one,0x100,0,0) end
+        local quad=vertex(neg,one)..vertex(neg,neg)..vertex(one,neg)..vertex(one,one)
+        local function reset(n)
+            setup(2048,n)
+            cpu:write(list,pack(src,matrix,offsets,1,1,one,one,half))
+            cpu:write(matrix,pack(one,0,0,0,0,one,0,0,0,0,one,0,0,0,0,one))
+            cpu:write(src,quad:rep(n))
+            cpu:write(offsets,pack(0,1))
+            cpu:write(color,bg)
+            cpu:write(depth,("\0"):rep(32))
+            cpu:write(tex,"abcd")
+        end
+        reset(64)
+        local code,cost=command()
+        assert(code==64 and cost==64*(96+24+28))
+        assert(cpu:read(color,16)==("c"):rep(16) and cpu:read(depth,2)=="\0\64")
+        reset(2)
+        cpu:write(src+96+8,pack(neg))
+        assert(command()==1 and cpu:read(color,16)==("c"):rep(16))
+        reset(1)
+        cpu:write(src+8,pack(neg))
+        assert(command()==0 and cpu:read(color,16)==bg)
+        -- Subpixel T-junction: a long edge from (1.75,0) to (2.75,4)
+        -- meets two short edges at (2.25,2). Check both submission paths.
+        local function pt(x,y) return pack(x,y,one,0,0,0) end
+        local x0,x1,x2=0xbe000000,0x3e000000,0x3ec00000
+        local left=vertex(neg,one)..vertex(neg,neg)..vertex(x2,neg)..vertex(x0,one)
+        local upper=pt(x0,one)..pt(x1,0)..pt(one,0)..pt(one,one)
+        local lower=pt(x1,0)..pt(x2,neg)..pt(one,neg)..pt(one,0)
+        local expected=("ccaa"):rep(3).."ccca"
+        reset(3)
+        cpu:write(8,pack(8192+2048))
+        cpu:write(src,left..upper..lower)
+        assert(command()==3 and cpu:read(color,16)==expected)
+        reset(1)
+        cpu:write(8,pack(8192+2048))
+        cpu:write(src,left)
+        assert(command()==1)
+        local function pixel(x,y) return pack(x,y,0,0,half) end
+        local four=0x40800000
+        local a,b,c=pixel(0x3fe00000,0),pixel(0x40100000,two),pixel(0x40300000,four)
+        local d,e,g=pixel(four,0),pixel(four,two),pixel(four,four)
+        setup(8192+2,4)
+        cpu:write(list,a..b..d..b..e..d..b..c..e..c..g..e)
+        assert(command()==0 and cpu:read(color,16)==expected)
+        for _,bad in ipairs({0x7fc00000,0x7f800000,0x45800800}) do
+            cpu:write(color,bg)
+            cpu:write(depth,("\0"):rep(32))
+            cpu:write(list+220,pack(bad))
+            assert(command()==-2 and cpu:read(color,16)==bg and cpu:read(depth,32)==("\0"):rep(32))
+        end
+        for _,op in ipairs({8192,8192+32,8192+4096,8192+2+256}) do
+            setup(op,1)
+            assert(command()==-2)
+        end
+        -- A top edge through pixel centres can fill a row even at 1/8 pixel height.
+        setup(8192+2,103)
+        cpu:write(12,pack(640,1,16384,0))
+        local thin=pixel(0,half)..pixel(0x44200000,half)..pixel(0,0x3f200000)
+        cpu:write(list,thin:rep(103))
+        cpu:write(16384,("."):rep(640))
+        assert(command()==-2 and cpu:read(16384,640)==("."):rep(640))
+        cpu:write(44,pack(1))
+        code,cost=command()
+        assert(code==0 and cost==652 and cpu:read(16384,640)==("a"):rep(640))
+        reset(1)
+        cpu:write(8,pack(8192+2048))
+        cpu:write(list+16,pack(2))
+        assert(command()==-2)
+        -- Clip the two left corners against Z=0, then a single corner.
+        -- Invalid data later in the packet must still cancel all writes.
+        reset(2)
+        cpu:write(8,pack(8192+2048))
+        cpu:write(src,vertex(neg,one,neg)..vertex(neg,neg,neg)..vertex(one,neg)..vertex(one,one))
+        cpu:write(src+96,pack(0x7fc00000))
+        assert(command()==-2 and cpu:read(color,16)==bg)
+        cpu:write(44,pack(1))
+        assert(command()==1 and cpu:read(color,16)==("..cc"):rep(4))
+        cpu:write(color,bg)
+        cpu:write(src+24,vertex(neg,neg))
+        assert(command()==1 and cpu:read(color,16)==".ccccccccccccccc")
+        -- A close quad's two bounding estimates exceed the batch limit,
+        -- but together the triangles cover precisely one 320x200 target.
+        reset(2)
+        cpu:write(8,pack(8192+2048,320,200,16384,85000))
+        cpu:write(85000,("\0"):rep(128000))
+        cpu:write(matrix,pack(two))
+        cpu:write(matrix+20,pack(two))
+        local count,spent=command()
+        assert(count==1 and spent==64000+2*96+24 and cpu:read(16384,64000)==("c"):rep(64000))
+        lab.record("D2 Graphics","субпиксельный стык, ближняя плоскость и бюджет крупной грани")
+        -- Near-plane crossings outside one side plane must not split
+        -- the batch. Touching a side or straddling opposite sides must.
+        local minusTwo=0xc0000000
+        for _,side in ipairs({{two,0},{minusTwo,0},{0,two},{0,minusTwo}}) do
+            reset(2)
+            local x,y=side[1],side[2]
+            cpu:write(src,vertex(x,y,neg)..vertex(x,y):rep(3))
+            local consumed,charged=command()
+            assert(consumed==2 and charged==268 and cpu:read(color,16)==("c"):rep(16))
+            reset(1)
+            cpu:write(src,vertex(x,y,neg)..vertex(x,y):rep(2)..vertex(one,one))
+            assert(command()==0 and cpu:read(color,16)==bg)
+        end
+        reset(1)
+        cpu:write(src,vertex(two,0,neg)..vertex(two,one)..vertex(minusTwo,one)..vertex(minusTwo,0))
+        assert(command()==0 and cpu:read(color,16)==bg)
+        -- W changes sign across the quad. Dividing first would put the
+        -- vertex behind the eye on the wrong side of the viewport.
+        reset(1)
+        cpu:write(matrix+44,pack(one))
+        cpu:write(matrix+60,pack(0))
+        cpu:write(src,vertex(0,0,neg)..vertex(two,one)..vertex(two,neg)..vertex(two,0))
+        assert(command()==1 and cpu:read(color,16)==bg)
+        reset(1)
+        cpu:write(matrix,pack(neg))
+        assert(command()==1 and cpu:read(color,16)==bg)
+        cpu:write(list+16,pack(0))
+        assert(command()==1 and cpu:read(color,16)==("c"):rep(16))
+        for _,bad in ipairs({{20,95},{24,95},{44,65},{40,cpu.size-31},{list,color},{list+4,depth},{list+8,cpu.size-1023},
+            {list+12,4},{list+16,8},{list+28,0},{matrix,0x7f800000},{src+96+16,0x7fc00000}}) do
+            reset(2)
+            cpu:write(bad[1],pack(bad[2]))
+            assert(command()==-2 and cpu:read(color,16)==bg and cpu:read(depth,32)==("\0"):rep(32))
+        end
+        reset(1)
+        cpu:write(list+8,pack(0,0,3))
+        cpu:write(24,pack(0))
+        cpu:write(tex,string.char(255,128,64,255))
+        cpu:write(src+12,pack(0xff804020))
+        cpu:write(src+48+12,pack(0xff804020))
+        local rgba=string.char(31,32,32,255)
+        assert(command()==1 and cpu:read(color,64)==rgba:rep(16))
+        cpu:write(list+16,pack(7))
+        cpu:write(tex,string.char(255,255,255,127))
+        assert(command()==1 and cpu:read(color,64)==rgba:rep(16))
+        for _,bad in ipairs({{20,32},{20,cpu.size-63},{28,cpu.size-15},{28,color+63},{24,depth},{list+8,offsets}}) do
+            local old=cpu:read(bad[1],4)
+            cpu:write(bad[1],pack(bad[2]))
+            assert(command()==-2)
+            cpu:write(bad[1],old)
+        end
+        -- Depth-only, flat source-over, textured alpha test and invalid aliasing.
+        reset(1)
+        cpu:write(8,pack(4096,4,4,0,320,0,0,0))
+        cpu:write(list+8,pack(0,0,8))
+        cpu:write(320,pack(two):rep(16))
+        assert(command()==1 and cpu:read(320,64)==pack(one):rep(16))
+        -- A water surface crosses Z=0 halfway across the screen. Match
+        -- coverage in the depth prepass and the textured colour pass.
+        cpu:write(src,vertex(neg,one,neg)..vertex(neg,neg,neg)..vertex(one,neg)..vertex(one,one))
+        cpu:write(320,pack(two):rep(16))
+        assert(command()==1)
+        cpu:write(20,pack(color,320,tex,2,2))
+        cpu:write(list+16,pack(0))
+        cpu:write(tex,("\255"):rep(16))
+        cpu:write(color,pack(0):rep(16))
+        assert(command()==1)
+        for i=0,15 do
+            assert((cpu:read(320+4*i,4)~=pack(two))==(i%4>=2))
+            assert((cpu:read(color+4*i,4)~=pack(0))==(i%4>=2))
+        end
+        cpu:write(28,pack(0,0,0))
+        cpu:write(320,pack(one):rep(16))
+        cpu:write(20,pack(color))
+        cpu:write(color,pack(0):rep(16))
+        cpu:write(list+16,pack(18))
+        local function flat(x,y) return pack(x,y,one,0x80000080) end
+        cpu:write(src,flat(neg,one)..flat(neg,neg)..flat(one,neg)..flat(one,one))
+        assert(command()==1 and cpu:read(color+4,4)==pack(0xff000040))
+        assert(cpu:read(320,64)==pack(one):rep(16))
+        -- Both windings of a narrow, partly off-screen diagonal. Each
+        -- covered pixel lies on an edge, including the first and last.
+        for _,rev in ipairs({false,true}) do
+            local a,b,c,d=flat(minusTwo,two),flat(minusTwo,one),flat(one,minusTwo),flat(one,neg)
+            cpu:write(src,rev and a..d..c..b or a..b..c..d)
+            cpu:write(color,pack(0):rep(16))
+            assert(command()==1)
+            for y=0,3 do
+                for x=0,3 do
+                    local covered=y>=x and y<=x+2
+                    assert((cpu:read(color+4*(y*4+x),4)~=pack(0))==covered)
+                end
+            end
+        end
+        cpu:write(src,flat(neg,one)..flat(neg,neg)..flat(one,neg)..flat(one,one))
+        cpu:write(color,pack(0):rep(16))
+        assert(command()==1)
+        cpu:write(320,pack(half):rep(16))
+        assert(command()==1 and cpu:read(color+4,4)==pack(0xff000040))
+        cpu:write(28,pack(tex,2,2))
+        cpu:write(src,quad)
+        cpu:write(src+12,pack(0xff804020))
+        cpu:write(src+60,pack(0xff804020))
+        cpu:write(320,pack(two):rep(16))
+        cpu:write(list+16,pack(12))
+        cpu:write(tex,string.char(255,128,64,127))
+        assert(command()==1 and cpu:read(320,64)==pack(two):rep(16))
+        cpu:write(tex,string.char(255,128,64,255))
+        assert(command()==1 and cpu:read(color,64)==rgba:rep(16))
+        for _,bad in ipairs({{20,0},{20,32},{24,32},{24,color+63},{24,0},{24,cpu.size-63},{28,320},{list+16,32},
+            {list+16,2},{list+4,320},{list,320},{32,2049},{36,0}}) do
+            local old=cpu:read(bad[1],4)
+            cpu:write(bad[1],pack(bad[2]))
+            assert(command()==-2 and cpu:read(color,64)==rgba:rep(16))
+            cpu:write(bad[1],old)
+        end
+        -- The two bounding boxes need 128000 samples but their inclusive
+        -- scanlines fit in one command. A second face must remain pending.
+        reset(2)
+        cpu:write(8,pack(4096,320,200,0,16384,0,0,0))
+        cpu:write(list+8,pack(0,0,8))
+        cpu:write(16384,pack(two):rep(64000))
+        assert(command()==1 and cpu:read(16384,4)==pack(one))
+        -- The bounds of even one triangle can exceed the budget on a larger target.
+        cpu:write(16,pack(240))
+        cpu:write(44,pack(1))
+        cpu:write(list+16,pack(10))
+        cpu:write(src,flat(neg,one)..flat(neg,half)..flat(one,neg)..flat(one,0xbf000000))
+        cpu:write(16384,pack(two):rep(76800))
+        assert(command()==1 and cpu:read(16384,8)==pack(one,two))
+        lab.record("D2 Graphics","проекция четырёхугольников, частичный пакет, цвет и глубина RGBA")
+    end
     cpu:write(color,bg)
     cpu:write(tex,"abcd")
     setup(4,1)
@@ -176,6 +449,14 @@ return function(lab)
     assert(command()==-2 and cpu:read(color,16)=="aabbaabbccddccdd")
     cpu:write(list,quad(one))
     assert(command()==0 and cpu:read(color,16)=="AABBAABBCCDDCCDD")
+    -- Opaque scanlines use signed depth, accept ties and saturate 1.0.
+    assert(cpu:read(depth,32)==("\255\127"):rep(16))
+    cpu:write(depth,"\255\255\0\64\1\64")
+    cpu:write(list,quad(half))
+    cpu:write(tex,"abcd")
+    assert(command()==0 and cpu:read(color,4)=="aaBB")
+    assert(cpu:read(depth,8)=="\0\64\0\64\1\64\255\127")
+    cpu:write(tex,"ABCD")
     -- Opposite directions, full overlap and perspective skew.
     cpu:write(44,pack(1))
     cpu:write(depth,("\0"):rep(32))

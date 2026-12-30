@@ -8,10 +8,11 @@ local floor,ceil,min,max=math.floor,math.ceil,math.min,math.max
 local band,shr,sar,int=bit.band,bit.rshift,bit.arshift,bit.tobit
 local coverage=require("machine.coverage")
 local project=require("machine.project")
-local triangles=require("machine.triangles")
+local triangles=require("machine.triangles").request
+local quads=require("machine.quads")
 local transform=require("machine.transform")
 local packed=require("machine.packed")
-local Raster={caps=1023}
+local Raster={caps=32767}
 local blend=mem.blend
 local pixels=65536
 
@@ -188,6 +189,54 @@ local function batch(pc,fn,...)
     return code,work
 end
 
+-- Composite an indexed surface into a 32-bit framebuffer with binary32 depth.
+local function composite(m,d,s)
+    local a=m[s+3]
+    if a==0 then return false end
+    local b=255-a
+    m[d]=floor((a*m[s]+b*m[d]+127)/255)
+    m[d+1]=floor((a*m[s+1]+b*m[d+1]+127)/255)
+    m[d+2]=floor((a*m[s+2]+b*m[d+2]+127)/255)
+    m[d+3]=255
+    return true
+end
+
+local function resolve(q,m,size,addr)
+    local n,dst,z=q.w*q.h,q.color,q.depth
+    local bytes=n*4
+    local function input(p,len)
+        return range(p,len,size) and not overlap(p,len,dst,bytes) and not overlap(p,len,z,bytes)
+    end
+    if n>pixels or q.count~=0 or q.tw~=0 or q.th~=0
+        or not range(dst,bytes,size) or not range(z,bytes,size) or overlap(dst,bytes,z,bytes)
+        or overlap(addr,96,dst,bytes) or overlap(addr,96,z,bytes)
+        or not input(q.list,12) or not input(q.tex,n) then return -2,0 end
+    local inv,palette,lut=word(m,q.list),word(m,q.list+4),word(m,q.list+8)
+    if not input(inv,n*2) or not input(palette,1024) or not input(lut,32768*4) then return -2,0 end
+    local src=q.tex
+    for first=0,n-1,8192 do
+        if first>0 then coroutine.yield(nil,first) end
+        for i=first,min(n,first+8192)-1 do
+            local a=inv+2*i
+            local index=m[a]+256*m[a+1]
+            if index>0 and index<32768 then
+                local depth=word(m,lut+4*index)
+                local offset=4*i
+                if Float.value(depth)<=Float.value(word(m,z+offset)) then
+                    local entry=palette+4*m[src+i]
+                    if not q.composite then
+                        mem.put(m,z+offset,depth)
+                        mem.put(m,dst+offset,word(m,entry))
+                    elseif composite(m,dst+offset,entry) then
+                        mem.put(m,z+offset,depth)
+                    end
+                end
+            end
+        end
+    end
+    return 0,n
+end
+
 local function blendParams(q,m,p,size,area)
     local function valid(addr,n)
         return range(addr,n,size) and not overlap(addr,n,q.color,area)
@@ -219,6 +268,11 @@ function Raster.request(pc,addr)
     q.tw,q.th=word(m,addr+32),word(m,addr+36)
     q.list,q.count=word(m,addr+40),word(m,addr+44)
     if q.w<1 or q.w>640 or q.h<1 or q.h>480 then return -2,0 end
+    q.subpixel=band(op,8192)~=0
+    if q.subpixel then
+        op=op-8192
+        if op~=2 and op~=2048 then return -2,0 end
+    end
     q.blend=band(op,256)~=0
     if q.blend then
         op=op-256
@@ -226,6 +280,15 @@ function Raster.request(pc,addr)
     end
     q.shades=word(m,addr+92)
     if q.shades~=0 and op~=32 and op~=128 then return -2,0 end
+    if op==2048 or op==4096 then
+        if q.count>16 then return batch(pc,quads,q,m,size,addr,op==4096) end
+        return quads(q,m,size,addr,op==4096)
+    end
+    if op==1024 or op==16384 then
+        q.composite=op==16384
+        if q.w*q.h>8192 then return batch(pc,resolve,q,m,size,addr) end
+        return resolve(q,m,size,addr)
+    end
     if op==64 then
         if q.count>128 then return batch(pc,transform,q,m,size) end
         return transform(q,m,size)
@@ -241,6 +304,8 @@ function Raster.request(pc,addr)
             or q.depth~=0 and (overlap(q.color,area,q.depth,area*2)
                 or overlap(q.depth,area*2,q.tex,q.tw*q.th)) then return -2,0 end
     end
+    if q.subpixel and (q.color~=0 and overlap(addr,96,q.color,area)
+        or q.depth~=0 and overlap(addr,96,q.depth,area*2)) then return -2,0 end
     if q.blend and not blendParams(q,m,word(m,addr+84),size,area) then return -2,0 end
     if op==128 then
         local u,v=word(m,addr+84),word(m,addr+88)

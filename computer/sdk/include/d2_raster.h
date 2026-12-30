@@ -7,12 +7,17 @@
 enum {
     D2_R_SPANS = 1, D2_R_TRIANGLES = 2, D2_R_SCALE = 4, D2_R_COVERAGE = 8, D2_R_PROJECT = 16, D2_R_AFFINE = 32,
     D2_R_TRANSFORM = 64, D2_R_LIGHTMAP = 128, D2_R_BLEND = 256, D2_R_PACKED = 512,
+    D2_R_RESOLVE = 1024, D2_R_QUADS = 2048, D2_R_SURFACE = 4096, D2_R_SUBPIXEL = 8192, D2_R_COMPOSITE = 16384,
     D2_POINTS_U8N = 1, D2_POINTS_XYZ = 2,
-    D2_R_MAX_SPANS = 1024, D2_R_MAX_TRIANGLES = 128, D2_R_MAX_PIXELS = 65536
+    D2_R_MAX_SPANS = 1024, D2_R_MAX_TRIANGLES = 128, D2_R_MAX_QUADS = 64, D2_R_MAX_PIXELS = 65536
 };
+
 typedef struct { int x,y,length; unsigned next; } d2_span;
 typedef struct { int x,y; float u,v,inverse_z; } d2_vertex;
 typedef struct { d2_vertex p[3]; } d2_triangle;
+/* SUBPIXEL samples INDEX8 triangles and quads at pixel centers. */
+typedef struct { float x,y,u,v,inverse_z; } d2_subpixel_vertex;
+typedef struct { d2_subpixel_vertex p[3]; } d2_subpixel_triangle;
 /* Affine triangles use 16.16 UVs, 8.8 lighting and 1.31 depth. */
 typedef struct { int x,y,u,v,light,inverse_z; } d2_fixed_vertex;
 typedef struct { d2_fixed_vertex p[3]; } d2_affine;
@@ -57,6 +62,23 @@ typedef struct {
     int adjust_u,adjust_v; /* LIGHTMAP uses a texel offset and count as the grid step. */
     unsigned shades; /* D2_R_AFFINE and D2_R_LIGHTMAP take 64 rows of 256 indices, or zero. */
 } d2_raster;
+
+/* RESOLVE and COMPOSITE convert an indexed texture to RGBA8 and binary32 depth.
+ * Positive signed 16-bit inverse depths index depth_lut. COMPOSITE uses palette alpha. */
+typedef struct { unsigned inverse_z,palette,depth_lut; } d2_resolve;
+
+/* QUADS and SURFACE return the number of complete quads consumed, including culled ones.
+ * SURFACE requires binary32 depth. FLAT omits the UV pair from each vertex. */
+enum { D2_QUAD_CULL=1, D2_QUAD_RGBA=2, D2_QUAD_ALPHA_TEST=4 };
+enum {
+    D2_SURFACE_CULL=1, D2_SURFACE_FLAT=2, D2_SURFACE_ALPHA_TEST=4,
+    D2_SURFACE_WRITE_Z=8, D2_SURFACE_BLEND=16
+};
+typedef struct { float x,y,z; unsigned material; float u,v; } d2_quad_vertex;
+typedef struct {
+    unsigned vertices,matrix,v_offsets,channel,flags;
+    float scale_u,scale_v,near_z;
+} d2_quads;
 
 /* Two indices per byte, left pixel in the low nibble. Palette size is 16 bytes. BLIT clips
  * both rectangles in destination space. TILES includes (x,y) through (w,h) and uses flags>>8

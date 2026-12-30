@@ -31,7 +31,7 @@ return d2_present8(color);
 
 ## Port 36
 
-The [bus descriptor](HARDWARE.md) contains `D2_VIDEO_RASTER` (256). `d2_sys(D2_RASTER,-1)` returns a separate operation mask, currently 1023. The card mask on the bus remains 511. A missing card or missing `D2_IO_VIDEO` permission returns -1, which `d2_raster_caps()` maps to 0.
+The [bus descriptor](HARDWARE.md) contains `D2_VIDEO_RASTER` (256). `d2_sys(D2_RASTER,-1)` returns a separate operation mask, currently 32767. The card mask on the bus remains 511. A missing card or missing `D2_IO_VIDEO` permission returns -1, which `d2_raster_caps()` maps to 0.
 
 [I4 surfaces](#i4-surfaces) have their own descriptor. Other calls take the address of a `d2_raster` with 24 little-endian 32-bit words. `d2_raster_submit` sets size 96 and version 1. Coordinates start at the top left. Submit one operation per command.
 
@@ -43,7 +43,7 @@ The [bus descriptor](HARDWARE.md) contains `D2_VIDEO_RASTER` (256). `d2_sys(D2_R
 | 48-83 | `u, v, inverse_z` | Three binary32 `d2_plane` values evaluated as `origin + dx*x + dy*y` |
 | 84-95 | `adjust_u, adjust_v, shades` | Texture offsets and shade table address |
 
-Buffers use positive addresses in the caller's RAM. Zero disables a buffer. Color and texture use one palette index per pixel. Textures can reach 2048×2048. Depth is a signed two-byte value. For triangles, larger values are nearer and the last pixel wins a tie. The shade table contains 64 rows of 256 indices.
+Buffers use positive addresses in the caller's RAM. Zero disables a buffer. In INDEX8 mode, color and texture use one palette index per pixel. Textures can reach 2048×2048. Indexed depth is a signed two-byte value. For triangles, larger values are nearer and the last pixel wins a tie. The shade table contains 64 rows of 256 indices.
 
 Keep inputs, commands and results separate. Color and depth cannot overlap each other or the active texture. Invalid addresses, parameters or limits return -2 before the card writes results. Split large draws into batches. The limit is 65,536 pixels per draw and 640×480 for the raster target, independent of display resolution.
 
@@ -59,6 +59,30 @@ Keep inputs, commands and results separate. Color and depth cannot overlap each 
 | 32 `D2_R_AFFINE` | `d2_affine` array | 0, affine texture with depth testing |
 | 64 `D2_R_TRANSFORM` | `d2_transform` and vertex count | 0, screen coordinates, light and depth |
 | 128 `D2_R_LIGHTMAP` | Light grid and texel spacing | 0, shaded texture |
+| 1024 `D2_R_RESOLVE` | `d2_resolve`, indices and inverse depth | 0, color and binary32 depth |
+| 2048 `D2_R_QUADS` | `d2_quads` and quad count | Number of quads consumed |
+| 4096 `D2_R_SURFACE` | `d2_quads`, RGBA8 and binary32 depth | Number of quads consumed |
+| 16384 `D2_R_COMPOSITE` | `d2_resolve`, RGBA8 palette | 0, blended color and binary32 depth |
+
+### Projected quads
+
+For `D2_R_QUADS` and `D2_R_SURFACE`, point `list` at a `d2_quads` and set `count` to 1-64. Four consecutive 24-byte vertices form triangles 0-2-1 and 2-0-3. Multiply (X,Y,Z,1) by the row-major 4×4 matrix, divide X and Y by W and truncate screen coordinates toward zero. Flag 1 culls negative signed screen areas. Input floats and scaled indexed UVs must have magnitude at most 10⁸, with `near_z` positive.
+
+The result counts complete quads, including culled ones. Retry the remaining suffix. On zero, draw the first quad separately. A crossing of Z=0, W below 10⁻⁸, coordinates outside ±4096 or the pixel limit can stop a batch. SURFACE and subpixel QUADS clip convex faces at Z=0 before division, allow coordinates up to ±2²⁰ and can count exact spans for the first visible face. Cost is 24 per checked vertex and 24 per consumed quad plus triangle coverage. RGBA uses clipped bounding rectangles unless exact spans are counted.
+
+- INDEX8 QUADS uses `min(1, near_z/W)` for inverse depth. Multiply UV by `scale_u, scale_v` to get texels. Optional `v_offsets` holds 256 signed 32-bit V offsets, indexed by byte `channel` (0-3) of `material`.
+- `D2_QUAD_RGBA` draws an overlay with `depth=0`. Both RGBA modes require `v_offsets=0`. They sample a repeating RGBA8 texture at pixel centers, multiply by the first vertex color of each triangle and round down after division by 256. Flag 4 discards alpha below 128. Output alpha is 255.
+- SURFACE tests binary32 depth. Interpolate Z/W and 1/W, then divide to recover Z. Accept 0 ≤ Z ≤ stored depth. Flag 8 writes depth. Flag 16 blends RGB as `dst + floor(alpha * (src - dst) / 256)`. Flag 2 selects flat color with 16-byte XYZ, RGBA vertices. Clear `texture, tw, th` for flat color or depth only. For depth only, also clear `color`, set flag 8 and clear flags 4 and 16.
+
+### Subpixel coverage
+
+Combine `D2_R_SUBPIXEL` (8192) only with INDEX8 QUADS or TRIANGLES. Use it on both sides of a shared edge. Both sample at (x+0.5, y+0.5) with the top-left rule. QUADS keeps binary64 intermediates through clipping and division. TRIANGLES takes `d2_subpixel_triangle` with binary32 X and Y within ±4096. UV and depth are unchanged.
+
+### Resolve to RGBA and binary32
+
+For `D2_R_RESOLVE` and `D2_R_COMPOSITE`, use an INDEX8 `texture`, RGBA8 `color` and binary32 `depth`. Clear `tw, th, count`. Point `list` at a `d2_resolve` with signed 16-bit inverse depths, a 256-entry RGBA8 palette and a 32,768-entry binary32 depth table. Each pixel costs one unit.
+
+Positive inverse depth indexes the table. Write color and depth if the lookup value is at most the stored depth. COMPOSITE skips zero palette alpha A, otherwise blending RGB as `floor((A*src + (255-A)*dst + 127)/255)` with output alpha 255.
 
 ### Translucent textures
 
@@ -77,7 +101,7 @@ Rebuild the reverse lookup only when the palette changes. AFFINE applies lightin
 
 ### Triangles and scaling
 
-`TRIANGLES` and `AFFINE` take 1-128 triangles with three vertices each. Specify `color`, `depth` or both. Integer x and y range from -4096 to 4096. The card clips to the screen, includes the top and left edges and skips degenerate triangles. The area estimate includes rounding slack and can require a smaller batch.
+`TRIANGLES` and `AFFINE` take 1-128 triangles with three vertices each. Specify `color`, `depth` or both. By default, integer x and y range from -4096 to 4096. The card clips to the screen, includes the top and left edges and skips degenerate triangles. The area estimate includes rounding slack and can require a smaller batch.
 
 - `d2_vertex` takes 20 bytes. UV values are in texels with absolute magnitude up to 10⁸, `inverse_z` from 10⁻⁸ to 1. All three are binary32. Interpolate `u/z`, `v/z` and `1/z`, then divide the first two by the third before sampling.
 - `d2_fixed_vertex` takes 24 bytes. UV is 16.16, light 8.8 and inverse depth 1.31. Coordinates interpolate linearly. Light bits 8-13 select the `shades` row. Pass 0 for no table.
